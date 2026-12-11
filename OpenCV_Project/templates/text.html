@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Commande Textuelle - ENSIL-ENSCI</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .box {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 600px;
+            margin-top: 40px;
+            box-shadow: 0 6px 15px rgba(0,0,0,0.05);
+            border-top: 5px solid var(--primary-orange);
+        }
+        input[type="text"] {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid var(--gray-border);
+            border-radius: 8px;
+            margin-bottom: 15px;
+            font-size: 1rem;
+            box-sizing: border-box;
+            outline: none;
+        }
+        input[type="text"]:focus {
+            border-color: var(--primary-orange);
+        }
+        .btn {
+            background: var(--primary-orange);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            font-weight: bold;
+            width: 100%;
+        }
+        .btn:hover {
+            background: #e05b00;
+        }
+        #responseLog {
+            margin-top: 20px;
+            background: #212529;
+            color: #00ff66;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: monospace;
+            min-height: 50px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="/" class="back-btn"><i class="fa-solid fa-arrow-left"></i> Menu</a>
+        <div class="header-content">
+            <div class="logo-box">ENSIL-ENSCI</div>
+            <h1>Commande Textuelle</h1>
+        </div>
+    </header>
+    <div class="box">
+        <h3>Entrez votre instruction textuelle :</h3>
+        <input type="text" id="cmdText" placeholder="Ex: Déplacer à X: 150 Y: 50 Z: 20...">
+        <button class="btn" onclick="sendText()">Envoyer l'ordre</button>
+        <div id="responseLog">En attente d'instruction...</div>
+    </div>
+    <script>
+        function sendText() {
+            const val = document.getElementById('cmdText').value;
+            if(!val) return;
+            document.getElementById('responseLog').innerHTML = "Traitement de l'ordre : " + val + "...";
+            fetch('/api/text', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ command: val })
+            }).then(res => res.json()).then(data => {
+                document.getElementById('responseLog').innerHTML = "> " + data.status;
+            });
+        }
+    </script>
+</body>
+</html>

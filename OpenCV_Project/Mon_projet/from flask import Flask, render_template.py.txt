@@ -1,0 +1,58 @@
+from flask import Flask, render_template_string, redirect, url_for
+# Importe ici tes fonctions du Dobot (connect_dobot, safe_move_to, etc.)
+
+app = Flask(__name__)
+
+# Design ultra simple de la page web
+HTML_PAGE = """
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <title>Contrôle Dobot Magician</title>
+    <style>
+        body { font-family: Arial, sans-serif; text-align: center; margin-top: 50px; background-color: #f4f4f9; }
+        h1 { color: #333; }
+        .btn { display: inline-block; padding: 15px 30px; margin: 10px; font-size: 18px; color: white; background-color: #007bff; border: none; border-radius: 5px; cursor: pointer; text-decoration: none; }
+        .btn-danger { background-color: #dc3545; }
+        .btn:hover { opacity: 0.9; }
+    </style>
+</head>
+<body>
+    <h1>Interface de Pilotage Dobot</h1>
+    <p>Scannez pour piloter le robot à distance</p>
+    <br>
+    <a href="/home" class="btn">Lancer le Homing</a>
+    <a href="/vision" class="btn">Lancer la Détection Visuelle</a>
+    <br><br>
+    <a href="/stop" class="btn btn-danger">ARRÊT D'URGENCE</a>
+</body>
+</html>
+"""
+
+@app.route('/')
+def index():
+    return render_template_string(HTML_PAGE)
+
+@app.route('/home')
+def do_home():
+    print("Action : Homing demandé via l'interface web.")
+    # Appel de ta fonction de recalage ici
+    return redirect(url_for('index'))
+
+@app.route('/vision')
+def do_vision():
+    print("Action : Détection visuelle demandée.")
+    # Appel de ton script OpenCV ici
+    return redirect(url_for('index'))
+
+@app.route('/stop')
+def do_stop():
+    print("Action : ARRÊT D'urgence demandé !")
+    # Appel de ta fonction stop_and_clear ici
+    return redirect(url_for('index'))
+
+if __name__ == '__main__':
+    # Accessible sur tout le réseau local sur le port 5000
+    app.run(host='0.0.0.0', port=5000, debug=False)
+    

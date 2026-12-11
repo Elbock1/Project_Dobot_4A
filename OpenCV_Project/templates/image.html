@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Import d'Image - ENSIL-ENSCI</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .box {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            width: 90%;
+            max-width: 600px;
+            margin-top: 40px;
+            box-shadow: 0 6px 15px rgba(0,0,0,0.05);
+            border-top: 5px solid var(--primary-orange);
+            text-align: center;
+        }
+        .dropzone {
+            border: 2px dashed var(--primary-orange);
+            padding: 30px;
+            border-radius: 10px;
+            background: #fffaf5;
+            cursor: pointer;
+            margin: 20px 0;
+        }
+        .dropzone i {
+            font-size: 3rem;
+            color: var(--primary-orange);
+            margin-bottom: 10px;
+        }
+        .btn {
+            background: var(--primary-orange);
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            font-weight: bold;
+            width: 100%;
+        }
+        .btn:hover {
+            background: #e05b00;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="/" class="back-btn"><i class="fa-solid fa-arrow-left"></i> Menu</a>
+        <div class="header-content">
+            <div class="logo-box">ENSIL-ENSCI</div>
+            <h1>Importer une Image</h1>
+        </div>
+    </header>
+    <div class="box">
+        <h3>Chargez un fichier image pour traitement</h3>
+        <div class="dropzone" onclick="document.getElementById('fileInput').click()">
+            <i class="fa-solid fa-cloud-arrow-up"></i>
+            <p>Cliquez ici pour sélectionner une image (PNG, JPG)</p>
+            <input type="file" id="fileInput" style="display: none;" onchange="fileSelected()">
+        </div>
+        <p id="fileName" style="font-weight: bold; color: #555; margin-bottom: 15px;"></p>
+        <button class="btn" onclick="uploadImage()">Traiter et Envoyer au Dobot</button>
+    </div>
+    <script>
+        function fileSelected() {
+            const input = document.getElementById('fileInput');
+            if(input.files.length > 0) {
+                document.getElementById('fileName').innerText = "Fichier sélectionné : " + input.files[0].name;
+            }
+        }
+        function uploadImage() {
+            alert("Image transmise avec succès pour analyse géométrique !");
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Menu Principal - Dobot ENSIL-ENSCI</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .menu-container {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+            gap: 20px;
+            width: 90%;
+            max-width: 1100px;
+            margin: 40px 0;
+        }
+        .menu-card {
+            background: var(--white);
+            border-radius: 12px;
+            padding: 25px 20px;
+            text-align: center;
+            box-shadow: 0 6px 15px rgba(0,0,0,0.05);
+            border-top: 5px solid var(--primary-orange);
+            text-decoration: none;
+            color: var(--text-dark);
+            transition: transform 0.3s, box-shadow 0.3s;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+        }
+        .menu-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 12px 25px rgba(255, 102, 0, 0.15);
+        }
+        .menu-card i {
+            font-size: 2.3rem;
+            color: var(--primary-orange);
+        }
+        .menu-card h3 { margin: 0; font-size: 1.2rem; }
+        .menu-card p { margin: 0; color: #666; font-size: 0.85rem; }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="header-content">
+            <div class="logo-box">ENSIL-ENSCI</div>
+            <h1>Plateforme de Pilotage Dobot</h1>
+        </div>
+    </header>
+
+    <div class="menu-container">
+        <a href="/manual" class="menu-card">
+            <i class="fa-solid fa-gamepad"></i>
+            <h3>Pilotage Manuel</h3>
+            <p>Manette tactile fluide pour piloter les articulations du bras.</p>
+        </a>
+        <a href="/text" class="menu-card">
+            <i class="fa-solid fa-keyboard"></i>
+            <h3>Commande Textuelle</h3>
+            <p>Saisir des instructions écrites directes.</p>
+        </a>
+        <a href="/voice" class="menu-card">
+            <i class="fa-solid fa-microphone"></i>
+            <h3>Commande Vocale</h3>
+            <p>Interagir avec le robot par reconnaissance vocale.</p>
+        </a>
+        <a href="/gesture" class="menu-card">
+            <i class="fa-solid fa-hand"></i>
+            <h3>Suivi de Gestes</h3>
+            <p>Capturer les mouvements en temps réel via la caméra.</p>
+        </a>
+        <a href="/image" class="menu-card">
+            <i class="fa-solid fa-image"></i>
+            <h3>Importer une Image</h3>
+            <p>Charger une image pour le traitement ou le dessin.</p>
+        </a>
+    </div>
+</body>
+</html>

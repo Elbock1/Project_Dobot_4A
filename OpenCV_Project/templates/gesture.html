@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Suivi de Gestes - Dobot ENSIL-ENSCI</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        .container {
+            width: 95%;
+            max-width: 1000px;
+            margin: 25px auto;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        /* --- CADRE VIDÉO --- */
+        .video-card {
+            background: #171a21;
+            border-radius: 20px;
+            padding: 15px;
+            box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+            border: 3px solid #2d3342;
+            width: 100%;
+            max-width: 680px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            box-sizing: border-box;
+        }
+
+        .cam-wrapper {
+            width: 100%;
+            height: 480px;
+            max-height: 70vh;
+            background: #000;
+            border-radius: 12px;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border: 2px solid #3d4559;
+        }
+
+        .cam-wrapper img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        /* --- BARRE DE CONTRÔLE --- */
+        .controls-row {
+            display: flex;
+            gap: 12px;
+            width: 100%;
+            margin-top: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        .toggle-btn {
+            background: #2a2f3d;
+            color: #ffffff;
+            border: 2px solid #434c5e;
+            padding: 12px 22px;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            font-weight: bold;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: all 0.2s;
+        }
+
+        .toggle-btn.active {
+            background: #198754;
+            border-color: #20c997;
+            box-shadow: 0 0 15px rgba(25, 135, 84, 0.4);
+        }
+
+        .toggle-btn.paused {
+            background: #6c757d;
+            border-color: #adb5bd;
+        }
+
+        .stop-btn {
+            background: linear-gradient(145deg, #e63946, #c1121f);
+            color: white;
+            border: 2px solid #ff4d5a;
+            border-radius: 10px;
+            padding: 12px 22px;
+            font-weight: bold;
+            font-size: 0.95rem;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: transform 0.1s;
+        }
+        .stop-btn:active {
+            transform: scale(0.95);
+        }
+
+        .status-badge {
+            background: #111318;
+            color: #00ff66;
+            font-family: monospace;
+            padding: 10px 20px;
+            border-radius: 10px;
+            font-size: 0.95rem;
+            border: 1px solid #2e3543;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* --- GUIDE DES GESTES --- */
+        .guide-section {
+            width: 100%;
+            max-width: 900px;
+            background: var(--white);
+            border-radius: 16px;
+            padding: 22px;
+            box-shadow: 0 6px 18px rgba(0, 0, 0, 0.05);
+            border-top: 4px solid var(--primary-orange);
+            box-sizing: border-box;
+        }
+
+        .guide-section h3 {
+            margin: 0 0 15px 0;
+            color: #2d3342;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 1.1rem;
+        }
+
+        .gestures-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 15px;
+        }
+
+        .gesture-card {
+            background: #f8f9fa;
+            border: 1px solid var(--gray-border);
+            border-radius: 12px;
+            padding: 14px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            transition: transform 0.15s, border-color 0.15s;
+        }
+        .gesture-card:hover {
+            transform: translateY(-2px);
+            border-color: var(--primary-orange);
+        }
+
+        .gesture-icon {
+            font-size: 2rem;
+            min-width: 45px;
+            text-align: center;
+        }
+
+        .gesture-info h4 {
+            margin: 0 0 4px 0;
+            font-size: 0.95rem;
+            color: #222;
+        }
+
+        .gesture-info p {
+            margin: 0;
+            font-size: 0.8rem;
+            color: #666;
+        }
+
+        .gesture-tag {
+            display: inline-block;
+            background: #e9ecef;
+            color: var(--primary-orange);
+            font-weight: bold;
+            font-size: 0.75rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            margin-top: 4px;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="/" class="back-btn"><i class="fa-solid fa-arrow-left"></i> Menu</a>
+        <div class="header-content">
+            <div class="logo-box">ENSIL-ENSCI</div>
+            <h1>Pilotage Gestuel - Dobot Magician</h1>
+        </div>
+    </header>
+
+    <div class="container">
+        <!-- CADRE VIDÉO AVEC FLUX MEDIAPIPE -->
+        <div class="video-card">
+            <div class="cam-wrapper">
+                <img id="videoFeed" src="/video_feed_gesture" alt="Flux Gestes MediaPipe">
+            </div>
+
+            <!-- BOUTONS D'ACTION ET STATUT -->
+            <div class="controls-row">
+                <button id="toggleBtn" class="toggle-btn active" onclick="toggleControl()">
+                    <i class="fa-solid fa-power-off"></i>
+                    <span id="toggleText">Pilotage Robot : ACTIF</span>
+                </button>
+
+                <button class="stop-btn" onclick="emergencyStop()">
+                    <i class="fa-solid fa-octagon-xmark"></i> ARRÊT
+                </button>
+
+                <div class="status-badge" id="statusBadge">
+                    <i class="fa-solid fa-wave-square"></i>
+                    <span id="statusText">En attente de détection...</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- GUIDE DES GESTES RECONNUS -->
+        <div class="guide-section">
+            <h3><i class="fa-solid fa-book-open"></i> Gestes reconnus pour piloter le bras</h3>
+            <div class="gestures-grid">
+                
+                <div class="gesture-card">
+                    <div class="gesture-icon">👉</div>
+                    <div class="gesture-info">
+                        <h4>Pistolet Main Droite</h4>
+                        <p>Pouce vers le haut + Index horizontal</p>
+                        <span class="gesture-tag">Base Gauche (J1+)</span>
+                    </div>
+                </div>
+
+                <div class="gesture-card">
+                    <div class="gesture-icon">👈</div>
+                    <div class="gesture-info">
+                        <h4>Pistolet Main Gauche</h4>
+                        <p>Pouce vers le haut + Index horizontal</p>
+                        <span class="gesture-tag">Base Droite (J1-)</span>
+                    </div>
+                </div>
+
+                <div class="gesture-card">
+                    <div class="gesture-icon">✌️</div>
+                    <div class="gesture-info">
+                        <h4>Index + Majeur</h4>
+                        <p>Deux doigts horizontaux tendus</p>
+                        <span class="gesture-tag">Bras Avant / Arrière (J2)</span>
+                    </div>
+                </div>
+
+                <div class="gesture-card">
+                    <div class="gesture-icon">✋</div>
+                    <div class="gesture-info">
+                        <h4>Quatre doigts</h4>
+                        <p>4 doigts horizontaux (pouce replié)</p>
+                        <span class="gesture-tag">Avant-bras Bas / Haut (J3)</span>
+                    </div>
+                </div>
+
+                <div class="gesture-card">
+                    <div class="gesture-icon">✊</div>
+                    <div class="gesture-info">
+                        <h4>Poing fermé ou absence</h4>
+                        <p>Doigts repliés ou main hors champ</p>
+                        <span class="gesture-tag" style="color: #dc3545;">Arrêt immédiat</span>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let isControlActive = true;
+
+        function updateToggleUI(active) {
+            isControlActive = active;
+            const btn = document.getElementById('toggleBtn');
+            const txt = document.getElementById('toggleText');
+            if (active) {
+                btn.className = 'toggle-btn active';
+                txt.innerText = 'Pilotage Robot : ACTIF';
+            } else {
+                btn.className = 'toggle-btn paused';
+                txt.innerText = 'Pilotage Robot : EN PAUSE';
+            }
+        }
+
+        function toggleControl() {
+            fetch('/api/gesture/toggle', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled: !isControlActive })
+            })
+            .then(res => res.json())
+            .then(data => {
+                updateToggleUI(data.enabled);
+            })
+            .catch(() => alert('Erreur de communication avec le serveur.'));
+        }
+
+        function emergencyStop() {
+            fetch('/api/stop', { method: 'POST' })
+            .then(res => res.json())
+            .then(() => {
+                document.getElementById('statusText').innerText = "ARRÊT D'URGENCE EXÉCUTÉ";
+            })
+            .catch(() => {});
+        }
+
+        // Rafraîchissement régulier du statut détecté
+        setInterval(() => {
+            fetch('/api/gesture/status')
+            .then(res => res.json())
+            .then(data => {
+                if (data.label) {
+                    document.getElementById('statusText').innerText = data.label;
+                }
+                if (data.enabled !== undefined && data.enabled !== isControlActive) {
+                    updateToggleUI(data.enabled);
+                }
+            })
+            .catch(() => {});
+        }, 300);
+    </script>
+</body>
+</html>
