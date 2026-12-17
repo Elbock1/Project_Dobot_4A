@@ -85,8 +85,8 @@ def envoyer_commande_brute(appareil, id_cmd: int, lecture_ecriture: bool, en_fil
 
     msg = Message()
     msg.id = id_cmd
-    msg.rw = lecture_ecriture
-    msg.is_queued = en_file
+    # pydobot n'émet que msg.ctrl : bit 0 = rw, bit 1 = isQueued (protocole Dobot)
+    msg.ctrl = (0x01 if lecture_ecriture else 0x00) | (0x02 if en_file else 0x00)
     if parametres is not None:
         msg.params = bytearray(parametres)
 
@@ -151,14 +151,42 @@ read_home_params = lire_parametres_home
 
 
 def declencher_commande_recalage(appareil) -> None:
-    """Déclenche la commande de homing matériel."""
+    """
+    Déclenche la commande de homing matériel selon la séquence fiable Dobot :
+    1. Vider la file d'attente (ID 245)
+    2. Envoyer ID_COMMANDE_HOME (ID 31, en file, 4 octets uint32 = 0)
+    3. Forcer le démarrage de l'exécution de la file (ID 240)
+    """
     if hasattr(appareil, 'home'):
         appareil.home()
     else:
-        envoyer_commande_brute(appareil, ID_COMMANDE_HOME, lecture_ecriture=True, en_file=True, parametres=[0, 0, 0, 0])
+        # 1. Vider la file d'attente pour éviter tout blocage
+        envoyer_commande_brute(appareil, ID_VIDER_FILE, lecture_ecriture=True, en_file=False)
+
+        # 2. Envoi de la commande de homing (4 octets uint32 = 0)
+        payload = struct.pack('<I', 0)
+        reponse = envoyer_commande_brute(
+            appareil,
+            ID_COMMANDE_HOME,
+            lecture_ecriture=True,
+            en_file=True,
+            parametres=payload
+        )
+        if reponse is None:
+            raise RuntimeError("Échec de l'envoi de la commande de homing au DOBOT.")
+
+        # 3. Forcer le démarrage de l'exécution de la file
+        envoyer_commande_brute(appareil, ID_DEMARRER_FILE, lecture_ecriture=True, en_file=False)
 
 
 trigger_homing_command = declencher_commande_recalage
+
+
+def regler_ratio_ptp(appareil, ratio: float) -> None:
+    """Plafonne vitesse et accélération des déplacements PTP (en %, ID 83)."""
+    ratio_borne = max(1.0, min(100.0, float(ratio)))
+    envoyer_commande_brute(appareil, 83, lecture_ecriture=True,
+                           parametres=struct.pack('<2f', ratio_borne, ratio_borne))
 
 
 def configurer_dynamique_jog(appareil, vitesse: float, acceleration: float, ratio: float) -> None:
@@ -187,6 +215,48 @@ def regler_ratio_jog(appareil, ratio: float) -> None:
 
 
 set_jog_ratio = regler_ratio_jog
+
+
+def commander_pince(appareil, mode_ou_actif) -> str:
+    """
+    Pilote la pince Dobot Magician (ID 63, SetEndEffectorGripper) sur ses 3 états :
+    - 'fermer' / 'close' / True  -> [1, 1] (pompe active, pince fermée)
+    - 'ouvrir' / 'open' / False  -> [1, 0] (pompe active, pince ouverte)
+    - 'desactiver' / 'disable' / 'off' / None -> [0, 0] (pompe coupée / désactivée)
+    Retourne le mode normalisé ('fermee', 'ouverte' ou 'desactivee').
+    """
+    if isinstance(mode_ou_actif, bool):
+        mode = "fermer" if mode_ou_actif else "ouvrir"
+    elif mode_ou_actif is None:
+        mode = "desactiver"
+    else:
+        val = str(mode_ou_actif).strip().lower()
+        if val in ("fermer", "fermee", "close", "closed", "on", "1", "true"):
+            mode = "fermer"
+        elif val in ("ouvrir", "ouverte", "open", "opened", "false"):
+            mode = "ouvrir"
+        elif val in ("desactiver", "desactivee", "disable", "disabled", "off", "0", "none"):
+            mode = "desactiver"
+        else:
+            raise ValueError(f"Mode de pince inconnu : '{mode_ou_actif}'")
+
+    if mode == "fermer":
+        if hasattr(appareil, "grip"):
+            appareil.grip(True)
+        else:
+            envoyer_commande_brute(appareil, ID_PINCE, lecture_ecriture=True, en_file=True, parametres=[1, 1])
+        return "fermee"
+
+    if mode == "ouvrir":
+        if hasattr(appareil, "grip"):
+            appareil.grip(False)
+        else:
+            envoyer_commande_brute(appareil, ID_PINCE, lecture_ecriture=True, en_file=True, parametres=[1, 0])
+        return "ouverte"
+
+    # Désactivation complète : coupe le contrôle pneumatique [isCtrlEnabled=0, isGripped=0]
+    envoyer_commande_brute(appareil, ID_PINCE, lecture_ecriture=True, en_file=True, parametres=[0, 0])
+    return "desactivee"
 
 
 def envoyer_pas_jog(appareil, est_articulaire: bool, code_cmd: int) -> None:

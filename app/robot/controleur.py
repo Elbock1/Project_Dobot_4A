@@ -14,12 +14,100 @@ from typing import Dict, Any, Optional
 try:
     import serial
     from pydobot import Dobot
+    from pydobot.message import Message
 except ImportError:
     serial = None
     Dobot = None
+    Message = None
 
 from app.robot import protocole
 from app.robot.simulation import DobotSimule
+
+
+DIRECTIONS_JOG_TEMPORISE = {
+    # Français
+    "gauche": ("J1", 1.0),
+    "droite": ("J1", -1.0),
+    "avant": ("J2", 1.0),
+    "avancer": ("J2", 1.0),
+    "arriere": ("J2", -1.0),
+    "arrière": ("J2", -1.0),
+    "reculer": ("J2", -1.0),
+    "bas": ("J3", 1.0),
+    "descendre": ("J3", 1.0),
+    "haut": ("J3", -1.0),
+    "monter": ("J3", -1.0),
+    # Anglais (rétrocompatibilité)
+    "left": ("J1", 1.0),
+    "right": ("J1", -1.0),
+    "forward": ("J2", 1.0),
+    "backward": ("J2", -1.0),
+    "down": ("J3", 1.0),
+    "up": ("J3", -1.0),
+}
+
+
+if Dobot is not None:
+    class DobotSecurise(Dobot):
+        """
+        Sous-classe de pydobot.Dobot (issue de SafeDobot) qui attend le réveil du port
+        série au premier envoi et lit des trames complètes synchronisées sur 0xAA 0xAA.
+        """
+
+        def _send_message(self, msg):
+            # Pacing court de 15 ms (vs 100 ms dans pydobot) : réactif sans saturer l'UART du Dobot
+            time.sleep(0.015)
+            if self.verbose:
+                print(f"pydobot: >> {msg}")
+            self.ser.write(msg.bytes())
+
+        def _send_command(self, msg, wait=False):
+            if not getattr(self, "_port_etabli", False):
+                time.sleep(2.0)
+                if hasattr(self, "ser") and self.ser is not None:
+                    self.ser.reset_input_buffer()
+                self._port_etabli = True
+            return super()._send_command(msg, wait=wait)
+
+        def _read_message(self):
+            echeance = time.time() + 2.5
+            tampon = bytearray()
+
+            while time.time() < echeance:
+                en_attente = self.ser.in_waiting
+                if en_attente > 0:
+                    tampon.extend(self.ser.read(en_attente))
+
+                    while True:
+                        idx = tampon.find(b"\xaa\xaa")
+                        if idx == -1:
+                            break
+                        if idx > 0:
+                            del tampon[:idx]  # Ignore les octets parasites avant AA AA
+                        if len(tampon) < 3:
+                            break
+                        longueur_utile = tampon[2]
+                        if longueur_utile < 2:
+                            del tampon[:2]  # Faux en-tête, on continue
+                            continue
+                        longueur_totale = longueur_utile + 4
+                        if len(tampon) >= longueur_totale:
+                            msg = Message(bytes(tampon[:longueur_totale]))
+                            if self.verbose:
+                                print(f"pydobot: << {msg}")
+                            return msg
+                        break
+
+                time.sleep(0.005)
+
+            if self.verbose:
+                print(f"pydobot: (timeout) octets bruts reçus ({len(tampon)}) : {tampon.hex(' ')}")
+            return None
+else:
+    DobotSecurise = None
+
+
+SafeDobot = DobotSecurise
 
 
 class ControleurDobot:
@@ -29,12 +117,23 @@ class ControleurDobot:
     """
 
     def __init__(self, port: str = "COM4", debit_bauds: int = 115200, simulation: bool = False,
-                 delai_inactivite_jog: float = 0.5, frequence_telemetrie_hz: float = 4.0, **kwargs):
+                 delai_inactivite_jog: float = 0.5, frequence_telemetrie_hz: float = 4.0, securite=None,
+                 recalage_auto: Optional[bool] = None, vitesse_jog: float = 50.0,
+                 acceleration_jog: float = 100.0, **kwargs):
+        self.securite = securite
+        self._arrets = 0              # incrémenté à chaque arrêt d'urgence
+        self._pose_jog = None         # pose précédente pendant un JOG
         self.port = port
         self.debit_bauds = kwargs.get("baudrate", debit_bauds)
         self.mode_simulation = kwargs.get("mock", simulation)
         self.delai_jog = kwargs.get("jog_timeout", delai_inactivite_jog)
         self.periode_telemetrie = 1.0 / max(1.0, float(kwargs.get("telemetry_rate_hz", frequence_telemetrie_hz)))
+        if recalage_auto is None:
+            self.recalage_auto = bool(kwargs.get("auto_home", True))
+        else:
+            self.recalage_auto = bool(recalage_auto)
+        self.vitesse_jog = float(kwargs.get("jog_velocity", vitesse_jog))
+        self.acceleration_jog = float(kwargs.get("jog_acceleration", acceleration_jog))
 
         self.appareil = None
         self.verrou = threading.Lock()
@@ -45,7 +144,7 @@ class ControleurDobot:
         self.dernier_battement = 0.0
         self.jog_actif = False
         self.jog_articulaire = False
-        self.ratio_jog = 100.0
+        self.ratio_jog = float(kwargs.get("ratio_jog", kwargs.get("default_jog_ratio", 100.0)))
 
         # Pose courante mémorisée
         self.cible = {
@@ -56,6 +155,7 @@ class ControleurDobot:
         # Outils
         self.etat_ventouse = False
         self.etat_pince = False
+        self.etat_pince_mode = "desactivee"
 
         # Threads d'arrière-plan
         self._en_cours = True
@@ -206,7 +306,9 @@ class ControleurDobot:
             with self.verrou:
                 if hasattr(self.appareil, 'speed'):
                     self.appareil.speed(200, 200)
-                protocole.configurer_dynamique_jog(self.appareil, 150, 300, self.ratio_jog)
+                if self.securite is not None:
+                    protocole.regler_ratio_ptp(self.appareil, self.securite.ratio_vitesse_auto_max)
+                protocole.configurer_dynamique_jog(self.appareil, self.vitesse_jog, self.acceleration_jog, self.ratio_jog)
                 protocole.effacer_alarmes(self.appareil)
                 self._resynchroniser_interne()
             self.dernier_message = "Prêt (Mode " + ("Simulation" if self.mode_simulation else "Matériel") + ")"
@@ -216,11 +318,17 @@ class ControleurDobot:
         # Démarrage des threads de fond
         self._fil_chien_de_garde.start()
         self._fil_telemetrie.start()
+
+        # Recalage automatique dès la connexion au bras physique Dobot
+        if not self.mode_simulation and self.recalage_auto:
+            print("[ControleurDobot] Connexion Dobot établie -> Lancement du recalage automatique...")
+            self.demarrer_recalage_asynchrone()
+
         return True
 
     initialize = initialiser
 
-    def _connecter_serie(self, nom_port: str, tentatives_max: int = 3):
+    def _connecter_serie(self, nom_port: str, tentatives_max: int = 5):
         if serial is None or Dobot is None:
             return None
         for essai in range(1, tentatives_max + 1):
@@ -229,13 +337,14 @@ class ControleurDobot:
                 with serial.Serial(nom_port, baudrate=self.debit_bauds, timeout=1) as liaison_serie:
                     liaison_serie.reset_input_buffer()
                     liaison_serie.reset_output_buffer()
-                time.sleep(0.3)
-                peripherique = Dobot(port=nom_port, verbose=False)
+                time.sleep(0.5)
+                classe_dobot = DobotSecurise if DobotSecurise is not None else Dobot
+                peripherique = classe_dobot(port=nom_port, verbose=False)
                 print(f"[ControleurDobot] Dobot connecté avec succès sur {nom_port} !")
                 return peripherique
             except Exception as e:
                 print(f"[ControleurDobot] Essai {essai}/{tentatives_max} échoué : {e}")
-                time.sleep(0.5)
+                time.sleep(1.0)
         return None
 
     _connect_serial = _connecter_serie
@@ -250,6 +359,7 @@ class ControleurDobot:
             "ratio_vitesse": self.ratio_jog,
             "ventouse": self.etat_ventouse,
             "pince": self.etat_pince,
+            "pince_etat": self.etat_pince_mode,
             "simulation": self.mode_simulation,
             "dernier_message": self.dernier_message,
             # Clés en anglais pour compatibilité
@@ -287,12 +397,11 @@ class ControleurDobot:
             if self.occupe:
                 return self._erreur("Recalage en cours, mouvement ignoré.")
             try:
-                if protocole.verifier_alarmes(self.appareil):
-                    self._recuperer_alarmes_interne()
-
+                # Envoi direct sans interrogation préalable d'alarmes pour une réactivité maximale
                 protocole.envoyer_pas_jog(self.appareil, est_articulaire, code_cmd)
                 self.jog_articulaire = est_articulaire
                 self.jog_actif = True
+                self._pose_jog = None
                 self.dernier_battement = time.time()
                 self.dernier_message = f"JOG {axe_maj} {'+' if positif else '-'}"
                 return self.obtenir_statut()
@@ -313,14 +422,13 @@ class ControleurDobot:
     jog_beat = battement_jog
 
     def arreter_jog(self) -> Dict[str, Any]:
-        """Arrête le mouvement JOG."""
+        """Arrête le mouvement JOG immédiatement sans appels série bloquants superflus."""
         with self.verrou:
             try:
                 protocole.envoyer_pas_jog(self.appareil, self.jog_articulaire, 0)
                 self.jog_actif = False
-                if protocole.verifier_alarmes(self.appareil):
-                    self._recuperer_alarmes_interne()
-                self._resynchroniser_interne()
+                if self.mode_simulation:
+                    self._resynchroniser_interne()
                 self.dernier_message = "Prêt."
                 return self.obtenir_statut()
             except Exception as e:
@@ -328,6 +436,39 @@ class ControleurDobot:
                 return self._erreur(f"Erreur arrêt JOG : {e}")
 
     jog_stop = arreter_jog
+
+    def deplacer_jog_duree(self, direction: str, duree: float = 1.0) -> Dict[str, Any]:
+        """
+        Déplace le bras dans une direction donnée (gauche, droite, avant, arrière, haut, bas)
+        pendant une durée déterminée (0.2 s à 3.0 s) puis arrête automatiquement les moteurs.
+        Compatible matériel réel et simulation.
+        """
+        cle_direction = str(direction).strip().lower()
+        if cle_direction not in DIRECTIONS_JOG_TEMPORISE:
+            return self._erreur(f"Direction JOG inconnue : '{direction}'")
+
+        axe, sens = DIRECTIONS_JOG_TEMPORISE[cle_direction]
+        duree_bornee = max(0.2, min(3.0, float(duree)))
+
+        etat_debut = self.demarrer_jog(axe, sens)
+        if not etat_debut.get("ok", False):
+            return etat_debut
+
+        try:
+            echeance = time.time() + duree_bornee
+            while time.time() < echeance and self._en_cours and self.jog_actif:
+                time.sleep(min(0.1, max(0.01, echeance - time.time())))
+                if self.jog_actif:
+                    self.battement_jog()
+        finally:
+            if self.jog_actif:
+                self.arreter_jog()
+
+        etat_final = self.obtenir_statut()
+        etat_final["message"] = f"Déplacement '{cle_direction}' ({duree_bornee:.1f} s) terminé."
+        etat_final["dernier_message"] = etat_final["message"]
+        self.dernier_message = etat_final["message"]
+        return etat_final
 
     # ------------------------------------------------------------------ PTP & COMMANDES
 
@@ -337,25 +478,55 @@ class ControleurDobot:
         if self.occupe:
             return self._erreur("Recalage en cours.")
 
+        arrets = self._arrets
         with self.verrou:
             try:
                 if protocole.verifier_alarmes(self.appareil):
                     self._recuperer_alarmes_interne()
-                self.appareil.move_to(float(x), float(y), float(z), float(r), wait=att)
+                # Jamais wait=True : pydobot boucle sans fin si la file est vidée
+                self.appareil.move_to(float(x), float(y), float(z), float(r), wait=False)
                 self.cible.update(x=float(x), y=float(y), z=float(z), r=float(r))
                 self.dernier_message = f"Déplacement vers ({x:.1f}, {y:.1f}, {z:.1f})"
-                return self.obtenir_statut()
             except Exception as e:
                 return self._erreur(f"Erreur deplacer_vers : {e}")
 
+        if att and not self._attendre_cible((float(x), float(y), float(z)), arrets):
+            return self._erreur("Déplacement interrompu ou cible non atteinte.")
+        return self.obtenir_statut()
+
     move_to = deplacer_vers
 
-    def deplacer_relatif(self, axe: str, pas: float) -> Dict[str, Any]:
+    def _attendre_cible(self, cible, arrets: int, delai_max: float = 30.0,
+                        immobile_max: float = 3.0) -> bool:
+        """Attend l'arrivée sans garder le verrou. Abandonne sur arrêt ou bras immobile."""
+        debut = dernier_mouvement = time.time()
+        precedente = None
+        while self._en_cours and self._arrets == arrets and time.time() - debut < delai_max:
+            with self.verrou:
+                try:
+                    pose = self.appareil.pose()[:3]
+                except Exception:
+                    pose = None
+            if pose:
+                if max(abs(a - b) for a, b in zip(pose, cible)) < 1.0:
+                    return True
+                if precedente is None or max(abs(a - b) for a, b in zip(pose, precedente)) > 0.2:
+                    dernier_mouvement = time.time()
+                precedente = pose
+            if time.time() - dernier_mouvement > immobile_max:
+                return False
+            time.sleep(0.1)
+        return False
+
+    def deplacer_relatif(self, axe: str, pas: float, attente: bool = False) -> Dict[str, Any]:
         """Déplacement pas-à-pas relatif."""
+        if self.occupe:
+            return self._erreur("Recalage en cours.")
         axe_maj = str(axe).upper()
         if axe_maj not in ("X", "Y", "Z", "R"):
             return self._erreur(f"Axe relatif invalide : {axe}")
 
+        arrets = self._arrets
         with self.verrou:
             try:
                 if protocole.verifier_alarmes(self.appareil):
@@ -367,9 +538,13 @@ class ControleurDobot:
                 self.appareil.move_to(nouvelle_pose["x"], nouvelle_pose["y"], nouvelle_pose["z"], nouvelle_pose["r"], wait=False)
                 self.cible.update(nouvelle_pose)
                 self.dernier_message = f"Axe {axe_maj} {float(pas):+g} mm"
-                return self.obtenir_statut()
             except Exception as e:
                 return self._erreur(f"Erreur deplacer_relatif : {e}")
+
+        cible = (nouvelle_pose["x"], nouvelle_pose["y"], nouvelle_pose["z"])
+        if attente and not self._attendre_cible(cible, arrets):
+            return self._erreur("Déplacement interrompu ou cible non atteinte.")
+        return self.obtenir_statut()
 
     move_relative = deplacer_relatif
 
@@ -389,24 +564,34 @@ class ControleurDobot:
 
     set_speed_ratio = regler_ratio_vitesse
 
-    def regler_effecteur(self, outil: str, actif: bool) -> Dict[str, Any]:
-        """Commande la ventouse (suction/ventouse) ou la pince (gripper/pince)."""
+    def regler_effecteur(self, outil: str, actif) -> Dict[str, Any]:
+        """Commande la ventouse (suction/ventouse) ou la pince (fermer, ouvrir, desactiver)."""
         outil_nom = outil.lower()
-        actif_bool = bool(actif)
         with self.verrou:
             try:
+                if not self.mode_simulation and protocole.verifier_alarmes(self.appareil):
+                    self._recuperer_alarmes_interne()
                 if outil_nom in ("suction", "ventouse"):
+                    actif_bool = bool(actif)
                     if hasattr(self.appareil, 'suck'):
                         self.appareil.suck(actif_bool)
                     self.etat_ventouse = actif_bool
                     self.dernier_message = "Ventouse activée" if actif_bool else "Ventouse désactivée"
                 elif outil_nom in ("gripper", "pince"):
-                    if hasattr(self.appareil, 'grip'):
-                        self.appareil.grip(actif_bool)
-                    self.etat_pince = actif_bool
-                    self.dernier_message = "Pince fermée" if actif_bool else "Pince ouverte"
+                    etat_pince = protocole.commander_pince(self.appareil, actif)
+                    self.etat_pince_mode = etat_pince
+                    self.etat_pince = (etat_pince == "fermee")
+                    if etat_pince == "fermee":
+                        self.dernier_message = "Pince fermée"
+                    elif etat_pince == "ouverte":
+                        self.dernier_message = "Pince ouverte"
+                    else:
+                        self.dernier_message = "Pince désactivée"
                 else:
                     return self._erreur(f"Outil inconnu : {outil}")
+                if not self.mode_simulation:
+                    # Garantit l'exécution immédiate des commandes effecteur en file (ID 62/63)
+                    protocole.envoyer_commande_brute(self.appareil, protocole.ID_DEMARRER_FILE, lecture_ecriture=True)
                 return self.obtenir_statut()
             except Exception as e:
                 return self._erreur(f"Erreur effecteur {outil} : {e}")
@@ -415,6 +600,7 @@ class ControleurDobot:
 
     def arret_urgence(self) -> Dict[str, Any]:
         """Arrêt d'urgence prioritaire et inconditionnel."""
+        self._arrets += 1
         self.jog_actif = False
         verrou_obtenu = self.verrou.acquire(timeout=0.3)
         try:
@@ -456,10 +642,13 @@ class ControleurDobot:
     def _executer_tache_recalage(self, fonction_recalage):
         try:
             with self.verrou:
-                resultat = fonction_recalage(self.appareil, simulation=self.mode_simulation)
+                arrets = self._arrets
+                resultat = fonction_recalage(self.appareil, simulation=self.mode_simulation,
+                                             annule=lambda: self._arrets != arrets)
                 self._resynchroniser_interne()
             self.dernier_message = resultat.get("message", "Recalage terminé.")
         except Exception as e:
+            print(f"[ControleurDobot] Erreur Recalage : {e}")
             self.dernier_message = f"Erreur Recalage : {e}"
         finally:
             self.occupe = False
@@ -487,7 +676,9 @@ class ControleurDobot:
         """Lecture périodique de la pose et des alarmes à 3-4 Hz (hors du chemin critique JOG)."""
         while self._en_cours:
             time.sleep(self.periode_telemetrie)
-            if not self.occupe and not self.jog_actif:
+            if self.jog_actif:
+                self._surveiller_enveloppe_jog()
+            elif not self.occupe:
                 if self.verrou.acquire(blocking=False):
                     try:
                         self._resynchroniser_interne()
@@ -499,6 +690,37 @@ class ControleurDobot:
                         self.verrou.release()
 
     _telemetry_loop = _boucle_telemetrie
+
+    def _depassement(self, pose) -> float:
+        """Distance (mm) hors de l'enveloppe de sécurité, 0 si dedans."""
+        s = self.securite
+        bornes = ((s.x_min, s.x_max), (s.y_min, s.y_max), (s.z_min, s.z_max))
+        return sum(max(mini - v, 0.0, v - maxi) for v, (mini, maxi) in zip(pose, bornes))
+
+    def _surveiller_enveloppe_jog(self) -> None:
+        """Stoppe le JOG s'il est sur le point de sortir de l'enveloppe (ou s'en éloigne)."""
+        if self.securite is None:
+            return
+        if not self.verrou.acquire(blocking=False):
+            return
+        try:
+            if not self.jog_actif:
+                return
+            self._resynchroniser_interne()
+            pose = tuple(self.cible[k] for k in ("x", "y", "z"))
+            precedente, self._pose_jog = self._pose_jog, pose
+            if precedente is None:
+                return
+            # Position extrapolée d'une période
+            suivante = tuple(2 * a - b for a, b in zip(pose, precedente))
+            if self._depassement(suivante) > self._depassement(pose) + 0.1:
+                protocole.envoyer_pas_jog(self.appareil, self.jog_articulaire, 0)
+                self.jog_actif = False
+                self.dernier_message = "JOG stoppé : limite de l'enveloppe de sécurité."
+        except Exception as e:
+            print(f"[ControleurDobot] Surveillance JOG : {e}")
+        finally:
+            self.verrou.release()
 
     def _resynchroniser_interne(self):
         if hasattr(self.appareil, 'pose'):

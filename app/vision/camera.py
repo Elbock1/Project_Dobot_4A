@@ -6,6 +6,7 @@ un seul thread d'arrière-plan capture les images et les partage à tous les cli
 Prend en charge Windows (CAP_DSHOW / default), Linux (V4L2) et intègre un repli synthétique si aucune caméra n'est branchée.
 """
 
+import atexit
 import sys
 import time
 import threading
@@ -48,6 +49,10 @@ class ServiceCamera:
         self.materiel_detecte = False
         self._fil_capture: Optional[threading.Thread] = None
         self._verrou_image = threading.Lock()
+        self._clients_actifs = 0
+        self._verrou_clients = threading.Lock()
+        self._minuteur_arret: Optional[threading.Timer] = None
+        atexit.register(self.arreter)
 
     # --- Propriétés de rétrocompatibilité anglaise ---
 
@@ -131,18 +136,60 @@ class ServiceCamera:
 
     start = demarrer
 
+    def acquerir_flux(self):
+        """Enregistre un client de flux vidéo et démarre la caméra si besoin."""
+        with self._verrou_clients:
+            if self._minuteur_arret is not None:
+                self._minuteur_arret.cancel()
+                self._minuteur_arret = None
+            self._clients_actifs += 1
+        self.demarrer()
+
+    def liberer_flux(self, delai: float = 0.5):
+        """Libère un client et coupe la caméra si plus aucun client n'écoute."""
+        arret_immediat = False
+        with self._verrou_clients:
+            self._clients_actifs = max(0, self._clients_actifs - 1)
+            if self._clients_actifs == 0:
+                if delai <= 0:
+                    arret_immediat = True
+                else:
+                    if self._minuteur_arret is not None:
+                        self._minuteur_arret.cancel()
+                    self._minuteur_arret = threading.Timer(delai, self._arreter_si_inactif)
+                    self._minuteur_arret.daemon = True
+                    self._minuteur_arret.start()
+        if arret_immediat:
+            self.arreter()
+
+    def _arreter_si_inactif(self):
+        with self._verrou_clients:
+            self._minuteur_arret = None
+            if self._clients_actifs > 0:
+                return
+        self.arreter()
+
     def arreter(self):
-        """Arrête le thread de capture."""
+        """Arrête le thread de capture et libère le périphérique caméra."""
+        with self._verrou_clients:
+            if self._minuteur_arret is not None:
+                self._minuteur_arret.cancel()
+                self._minuteur_arret = None
         self.en_cours = False
         if self._fil_capture and self._fil_capture.is_alive():
-            self._fil_capture.join(timeout=1.0)
+            self._fil_capture.join(timeout=1.5)
+        self.materiel_detecte = False
 
     stop = arreter
 
     def _ouvrir_camera(self) -> Optional[cv2.VideoCapture]:
-        # Détection du backend adapté à la plateforme
+        # Détection du backend adapté à la plateforme (avec repli automatique sous Windows)
         if sys.platform.startswith("win"):
             cap = cv2.VideoCapture(self.index_camera, cv2.CAP_DSHOW)
+            if not cap or not cap.isOpened():
+                if cap:
+                    cap.release()
+                cap = cv2.VideoCapture(self.index_camera)
         else:
             cap = cv2.VideoCapture(self.index_camera)
 
@@ -162,8 +209,16 @@ class ServiceCamera:
             print("[Camera] Aucune caméra physique détectée -> Génération de mire de test synthétique.")
 
         compteur_images = 0
+        dernier_essai_cam = time.time()
         while self.en_cours:
             image = None
+            if not self.materiel_detecte and (time.time() - dernier_essai_cam >= 2.0):
+                dernier_essai_cam = time.time()
+                cap = self._ouvrir_camera()
+                self.materiel_detecte = cap is not None and cap.isOpened()
+                if self.materiel_detecte:
+                    print("[Camera] Caméra physique détectée et activée.")
+
             if self.materiel_detecte and cap is not None:
                 succes, image_brute = cap.read()
                 if succes and image_brute is not None:
@@ -243,14 +298,17 @@ CameraService = ServiceCamera
 def generer_flux_mjpeg() -> Generator[bytes, None, None]:
     """Générateur HTTP multipart pour le streaming web."""
     service = ServiceCamera()
-    service.demarrer()
+    service.acquerir_flux()
 
-    while True:
-        jpeg = service.obtenir_dernier_jpeg()
-        if jpeg:
-            yield (b'--frame\r\n'
-                   b'Content-Type: image/jpeg\r\n\r\n' + jpeg + b'\r\n')
-        time.sleep(0.04)  # ~25 FPS
+    try:
+        while True:
+            jpeg = service.obtenir_dernier_jpeg()
+            if jpeg:
+                yield (b'--frame\r\n'
+                       b'Content-Type: image/jpeg\r\n\r\n' + jpeg + b'\r\n')
+            time.sleep(0.04)  # ~25 FPS
+    finally:
+        service.liberer_flux()
 
 
 generate_mjpeg_stream = generer_flux_mjpeg

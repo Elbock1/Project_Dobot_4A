@@ -47,6 +47,7 @@ class DobotSimule:
         # Effecteurs
         self.ventouse_active = False
         self.pince_active = False
+        self.pince_alimentee = False
 
         # Dynamique
         self.vitesse = 200.0
@@ -216,7 +217,8 @@ class DobotSimule:
     aspirer = suck
 
     def grip(self, enable: bool) -> None:
-        """Active/désactive la pince."""
+        """Active/désactive la pince (fermer=True, ouvrir=False)."""
+        self.pince_alimentee = True
         self.pince_active = bool(enable)
 
     pincer = grip
@@ -241,23 +243,37 @@ class DobotSimule:
                 self.params = params or []
 
         # ID_ETAT_ALARMES (20)
-        if msg.id == 20 and not msg.rw:
+        if msg.id == 20 and not (msg.ctrl & 1):
             return ReponseSimulee(params=self._octets_alarmes)
 
         # ID_EFFACER_ALARMES (21)
-        if msg.id == 21 and msg.rw:
+        if msg.id == 21 and (msg.ctrl & 1):
             self.alarmes_actives = False
             self._octets_alarmes = bytearray([0] * 32)
             return ReponseSimulee()
 
         # ID_PARAMETRES_HOME (30)
-        if msg.id == 30 and not msg.rw:
+        if msg.id == 30 and not (msg.ctrl & 1):
             import struct
             donnees = struct.pack('<4f', self.home_x, self.home_y, self.home_z, self.home_r)
             return ReponseSimulee(params=list(donnees))
 
+        # ID_PINCE (63) : [isCtrlEnabled, isGripped]
+        if msg.id == 63 and (msg.ctrl & 1):
+            ctrl_actif = bool(msg.params[0]) if len(msg.params) > 0 else False
+            serre = bool(msg.params[1]) if len(msg.params) > 1 else False
+            self.pince_alimentee = ctrl_actif
+            self.pince_active = ctrl_actif and serre
+            return ReponseSimulee()
+
+        # ID_ARRET_FORCE_FILE (242) : fige le bras là où il est
+        if msg.id == 242 and (msg.ctrl & 1):
+            self.jog_en_cours = False
+            self._cible_x, self._cible_y, self._cible_z, self._cible_r = self.x, self.y, self.z, self.r
+            return ReponseSimulee()
+
         # ID_COMMANDE_JOG (73)
-        if msg.id == 73 and msg.rw:
+        if msg.id == 73 and (msg.ctrl & 1):
             est_articulaire = bool(msg.params[0]) if msg.params else False
             code_cmd = int(msg.params[1]) if len(msg.params) > 1 else 0
 

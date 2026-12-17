@@ -1,53 +1,932 @@
 {% extends "base.html" %}
 
 {% block title %}Commande Textuelle - Dobot{% endblock %}
-{% block header_title %}Commande Textuelle (NLU){% endblock %}
+{% block header_title %}Commande Textuelle - Dobot Magician{% endblock %}
+
+{% block extra_head %}
+<style>
+/* ================================
+   INTERFACE CHAT DOBOT
+================================ */
+
+:root {
+    --orange: #f47b20;
+    --orange-dark: #dc6814;
+    --orange-light: #fff1e5;
+    --background: #ffffff;
+    --text: #262626;
+    --muted: #858585;
+    --border: #eeeeee;
+}
+
+body {
+    background: #ffffff !important;
+}
+
+.chat-interface {
+    display: flex;
+    width: 100%;
+    height: calc(100vh - 68px);
+    height: calc(100dvh - 68px);
+    min-height: 460px;
+    background: white;
+    color: var(--text);
+    font-family: Arial, sans-serif;
+    overflow: hidden;
+    margin: 0;
+}
+
+/* SIDEBAR */
+
+.chat-sidebar {
+    width: 255px;
+    flex-shrink: 0;
+    background: #fffaf6;
+    border-right: 1px solid #f1e8e1;
+    padding: 25px 16px;
+    display: flex;
+    flex-direction: column;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 35px;
+    padding: 0 8px;
+}
+
+.brand-icon {
+    width: 42px;
+    height: 42px;
+    background: var(--orange);
+    color: white;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 21px;
+}
+
+.brand-name {
+    font-size: 20px;
+    font-weight: 750;
+}
+
+.brand-name span {
+    color: var(--orange);
+}
+
+.new-chat {
+    border: 1px solid #f2c7a6;
+    background: white;
+    color: var(--orange-dark);
+    border-radius: 12px;
+    padding: 13px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    transition: .2s;
+}
+
+.new-chat:hover {
+    background: var(--orange-light);
+}
+
+.sidebar-label {
+    color: #999;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    margin: 35px 8px 14px;
+}
+
+.quick-command {
+    padding: 12px 10px;
+    border-radius: 9px;
+    cursor: pointer;
+    font-size: 13px;
+    color: #555;
+    transition: .2s;
+}
+
+.quick-command:hover {
+    background: #ffeddf;
+    color: var(--orange-dark);
+}
+
+.sidebar-footer {
+    margin-top: auto;
+    border-top: 1px solid #eee;
+    padding: 18px 8px 0;
+    color: #888;
+    font-size: 12px;
+}
+
+/* MAIN CHAT */
+
+.chat-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    background: white;
+    position: relative;
+}
+
+.chat-topbar {
+    height: 65px;
+    min-height: 65px;
+    background: white;
+    color: var(--text);
+    box-shadow: none;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 35px;
+    box-sizing: border-box;
+}
+
+.chat-topbar h3 {
+    font-size: 16px;
+    font-weight: 650;
+    margin: 0;
+}
+
+.ai-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: #777;
+}
+
+.status-dot {
+    width: 8px;
+    height: 8px;
+    background: #35b878;
+    border-radius: 50%;
+}
+
+/* CONVERSATION */
+
+.chat-content {
+    flex: 1;
+    overflow-y: auto;
+    padding: 35px 20px 20px;
+}
+
+.chat-inner {
+    max-width: 850px;
+    width: 100%;
+    margin: 0 auto;
+}
+
+/* WELCOME SCREEN */
+
+.welcome {
+    min-height: 420px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    padding: 20px;
+}
+
+.welcome-icon {
+    width: 76px;
+    height: 76px;
+    background: var(--orange-light);
+    color: var(--orange);
+    border-radius: 25px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 34px;
+    margin-bottom: 25px;
+}
+
+.welcome h1 {
+    font-size: clamp(25px, 4vw, 36px);
+    margin: 0 0 12px;
+    font-weight: 750;
+}
+
+.welcome h1 span {
+    color: var(--orange);
+}
+
+.welcome p {
+    color: #888;
+    font-size: 15px;
+    max-width: 480px;
+    line-height: 1.7;
+}
+
+.suggestions {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 12px;
+    width: 100%;
+    max-width: 620px;
+    margin-top: 35px;
+}
+
+.suggestion {
+    background: white;
+    border: 1px solid #ececec;
+    border-radius: 13px;
+    padding: 16px;
+    text-align: left;
+    cursor: pointer;
+    transition: .2s;
+    color: #444;
+}
+
+.suggestion:hover {
+    border-color: var(--orange);
+    background: #fffaf6;
+    transform: translateY(-2px);
+}
+
+.suggestion strong {
+    display: block;
+    font-size: 13px;
+    margin-bottom: 6px;
+}
+
+.suggestion small {
+    color: #999;
+    font-size: 12px;
+}
+
+/* MESSAGES */
+
+.message {
+    display: flex;
+    gap: 13px;
+    margin-bottom: 27px;
+    align-items: flex-start;
+}
+
+.message.user {
+    justify-content: flex-end;
+}
+
+.avatar {
+    width: 34px;
+    height: 34px;
+    min-width: 34px;
+    border-radius: 11px;
+    background: var(--orange-light);
+    color: var(--orange);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    font-size: 15px;
+}
+
+.message.user .avatar {
+    background: #f1f1f1;
+    color: #555;
+    order: 2;
+}
+
+.message-body {
+    max-width: 78%;
+    line-height: 1.65;
+    font-size: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.message.user .message-body {
+    background: var(--orange);
+    color: white;
+    padding: 12px 17px;
+    border-radius: 16px 16px 3px 16px;
+}
+
+.message.assistant .message-body {
+    padding: 5px 0;
+    color: #333;
+}
+
+.message.assistant .message-body strong {
+    color: var(--orange-dark);
+}
+
+.message-meta {
+    font-size: 11px;
+    color: #aaa;
+    margin-top: 7px;
+}
+
+.action-details {
+    background: #fff9f4;
+    border: 1px solid #f5dfce;
+    border-radius: 12px;
+    padding: 13px;
+    margin-top: 12px;
+    font-size: 12px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* INPUT AREA */
+
+.chat-input-area {
+    padding: 15px 20px 20px;
+    background: white;
+}
+
+.composer {
+    max-width: 850px;
+    margin: auto;
+    border: 1px solid #e6e6e6;
+    border-radius: 19px;
+    padding: 12px 13px 10px 19px;
+    box-shadow: 0 5px 25px rgba(0,0,0,.045);
+    transition: .2s;
+}
+
+.composer:focus-within {
+    border-color: #f4a36a;
+    box-shadow: 0 4px 20px rgba(244,123,32,.10);
+}
+
+.composer input {
+    width: 100%;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    padding: 9px 0 !important;
+    font-size: 14px;
+    color: #333;
+}
+
+.composer-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 8px;
+}
+
+.composer-hint {
+    font-size: 11px;
+    color: #aaa;
+}
+
+.send-btn {
+    width: 42px;
+    height: 42px;
+    border: none;
+    border-radius: 13px;
+    background: var(--orange);
+    color: white;
+    cursor: pointer;
+    font-size: 17px;
+    transition: .2s;
+}
+
+.send-btn:hover {
+    background: var(--orange-dark);
+    transform: scale(1.05);
+}
+
+.send-btn:disabled {
+    opacity: .5;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.disclaimer {
+    text-align: center;
+    color: #aaa;
+    font-size: 10px;
+    margin-top: 12px;
+}
+
+/* LOADING */
+
+.typing {
+    display: flex;
+    gap: 5px;
+    padding: 12px 0;
+}
+
+.typing span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--orange);
+    animation: pulse 1s infinite alternate;
+}
+
+.typing span:nth-child(2) { animation-delay: .2s; }
+.typing span:nth-child(3) { animation-delay: .4s; }
+
+@keyframes pulse {
+    from { opacity: .3; transform: translateY(0); }
+    to { opacity: 1; transform: translateY(-5px); }
+}
+
+/* RESPONSIVE */
+
+@media(max-width: 750px) {
+    .chat-sidebar {
+        display: none;
+    }
+
+    .chat-interface {
+        height: calc(100vh - 62px);
+    }
+
+    .chat-topbar {
+        padding: 0 16px;
+    }
+
+    .suggestions {
+        grid-template-columns: 1fr;
+    }
+
+    .chat-content {
+        padding: 20px 12px;
+    }
+
+    .message-body {
+        max-width: 88%;
+    }
+
+    .chat-input-area {
+        padding: 10px 12px 15px;
+    }
+}
+</style>
+{% endblock %}
 
 {% block content %}
-<div class="standard-box">
-    <h3>Instruction en langage naturel ou commande directe</h3>
-    <p style="color: #666; font-size: 0.9rem;">
-        Exemples : <i>"va à X 200 Y 0 Z 30"</i>, <i>"monte de 20"</i>, <i>"ferme la pince"</i>, <i>"trie tout par couleur"</i>, <i>"recalage"</i>, <i>"arret"</i>
-    </p>
+<div class="chat-interface">
 
-    <input type="text" id="cmdInput" class="custom-input" placeholder="Saisir un ordre..." onkeydown="if(event.key==='Enter') envoyerCommande()">
-    <button class="primary-btn" onclick="envoyerCommande()"><i class="fa-solid fa-paper-plane"></i> Transmettre l'Ordre</button>
+    <!-- BARRE LATERALE -->
 
-    <div class="log-console" id="textLog">En attente d'instruction...</div>
+    <aside class="chat-sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">
+                <i class="fa-solid fa-robot"></i>
+            </div>
+
+            <div class="brand-name">
+                Dobo<span>AI</span>
+            </div>
+        </div>
+
+        <button class="new-chat" onclick="nouvelleConversation()">
+            <i class="fa-solid fa-plus"></i>
+            &nbsp; Nouvelle conversation
+        </button>
+
+        <div class="sidebar-label">COMMANDES RAPIDES</div>
+
+        <div class="quick-command"
+             onclick="utiliserSuggestion('Va à X 200 Y 0 Z 30')">
+            <i class="fa-solid fa-location-arrow"></i>
+            &nbsp; Déplacer le Dobot
+        </div>
+
+        <div class="quick-command"
+             onclick="utiliserSuggestion('Monte de 20')">
+            <i class="fa-solid fa-arrow-up"></i>
+            &nbsp; Monter le bras
+        </div>
+
+        <div class="quick-command"
+             onclick="utiliserSuggestion('Ferme la pince')">
+            <i class="fa-solid fa-hand"></i>
+            &nbsp; Fermer la pince
+        </div>
+
+        <div class="quick-command"
+             onclick="utiliserSuggestion('Recalage')">
+            <i class="fa-solid fa-crosshairs"></i>
+            &nbsp; Recalibrer
+        </div>
+
+        <div class="quick-command"
+             onclick="utiliserSuggestion('Arrêt')">
+            <i class="fa-solid fa-stop"></i>
+            &nbsp; Arrêter le robot
+        </div>
+
+    </aside>
+
+
+    <!-- ESPACE PRINCIPAL -->
+
+    <main class="chat-main">
+
+        <header class="chat-topbar">
+
+            <h3>Assistant Dobot</h3>
+
+        </header>
+
+
+        <!-- CONVERSATION -->
+
+        <section class="chat-content" id="chatContent">
+
+            <div class="chat-inner" id="chatMessages">
+
+                <div class="welcome" id="welcomeScreen">
+
+                    <div class="welcome-icon">
+                        <i class="fa-solid fa-robot"></i>
+                    </div>
+
+                    <h1>Bonjour, que puis-je faire <span>pour vous ?</span></h1>
+
+                    <p>
+                        Je suis votre assistant intelligent.
+                        Donnez-moi une instruction et je me charge
+                        de la transmettre à votre robot Dobot.
+                    </p>
+
+                    <div class="suggestions">
+
+                        <button class="suggestion"
+                            onclick="utiliserSuggestion('Va à X 200 Y 0 Z 30')">
+
+                            <strong>
+                                <i class="fa-solid fa-location-arrow"></i>
+                                Déplacer le robot
+                            </strong>
+
+                            <small>Définir une position précise</small>
+                        </button>
+
+                        <button class="suggestion"
+                            onclick="utiliserSuggestion('Monte de 20')">
+
+                            <strong>
+                                <i class="fa-solid fa-arrow-up"></i>
+                                Déplacement vertical
+                            </strong>
+
+                            <small>Faire monter le bras de 20 mm</small>
+                        </button>
+
+                        <button class="suggestion"
+                            onclick="utiliserSuggestion('Ferme la pince')">
+
+                            <strong>
+                                <i class="fa-solid fa-hand"></i>
+                                Contrôler la pince
+                            </strong>
+
+                            <small>Ouvrir ou fermer la pince</small>
+                        </button>
+
+                        <button class="suggestion"
+                            onclick="utiliserSuggestion('Recalage')">
+
+                            <strong>
+                                <i class="fa-solid fa-crosshairs"></i>
+                                Recalibrer le robot
+                            </strong>
+
+                            <small>Effectuer une opération de recalage</small>
+                        </button>
+
+                    </div>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- ZONE DE SAISIE -->
+
+        <footer class="chat-input-area">
+
+            <div class="composer">
+
+                <input
+                    type="text"
+                    id="cmdInput"
+                    placeholder="Écrivez une instruction à votre Dobot..."
+                    autocomplete="off"
+                    onkeydown="if(event.key === 'Enter') envoyerCommande()"
+                >
+
+                <div class="composer-bottom">
+
+                    <span class="composer-hint">
+                        <i class="fa-solid fa-sparkles"></i>
+                            Vérifiez que l'espace de travail du robot est sécurisé
+                             avant d'envoyer une commande.
+                    </span>
+
+                    <button class="send-btn"
+                        id="sendBtn"
+                        onclick="envoyerCommande()"
+                        title="Envoyer l'instruction">
+
+                        <i class="fa-solid fa-paper-plane"></i>
+
+                    </button>
+
+                </div>
+
+            </div>
+
+        </footer>
+
+    </main>
+
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
-function envoyerCommande() {
-    const champSaisie = document.getElementById('cmdInput');
+
+// ================================
+// GESTION DES CONVERSATIONS
+// ================================
+
+const champSaisie = document.getElementById('cmdInput');
+const messages = document.getElementById('chatMessages');
+const zoneConversation = document.getElementById('chatContent');
+const boutonEnvoi = document.getElementById('sendBtn');
+
+let traitementEnCours = false;
+
+
+// Ajouter un message dans la conversation
+
+function ajouterMessage(type, contenu, details = null) {
+
+    const message = document.createElement('div');
+    message.className = `message ${type}`;
+
+    const avatar = document.createElement('div');
+    avatar.className = 'avatar';
+
+    const icone = document.createElement('i');
+    icone.className = type === 'user'
+        ? 'fa-solid fa-user'
+        : 'fa-solid fa-robot';
+
+    avatar.appendChild(icone);
+
+    const body = document.createElement('div');
+    body.className = 'message-body';
+
+    // textContent évite l'interprétation de HTML provenant du serveur.
+    body.textContent = contenu;
+
+    if (details) {
+        const bloc = document.createElement('div');
+        bloc.className = 'action-details';
+        bloc.textContent = details;
+        body.appendChild(bloc);
+    }
+
+    message.appendChild(avatar);
+    message.appendChild(body);
+
+    messages.appendChild(message);
+
+    zoneConversation.scrollTop = zoneConversation.scrollHeight;
+
+    return message;
+}
+
+
+// Indicateur de traitement IA
+
+function afficherChargement() {
+
+    const message = document.createElement('div');
+    message.className = 'message assistant';
+    message.id = 'loadingMessage';
+
+    message.innerHTML = `
+        <div class="avatar">
+            <i class="fa-solid fa-robot"></i>
+        </div>
+
+        <div class="message-body">
+            Réflexion en cours...
+            <div class="typing">
+                <span></span>
+                <span></span>
+                <span></span>
+            </div>
+        </div>
+    `;
+
+    messages.appendChild(message);
+    zoneConversation.scrollTop = zoneConversation.scrollHeight;
+}
+
+
+// Supprimer le chargement
+
+function masquerChargement() {
+    const loading = document.getElementById('loadingMessage');
+
+    if (loading) {
+        loading.remove();
+    }
+}
+
+
+// ================================
+// ENVOI DES COMMANDES
+// ================================
+
+async function envoyerCommande() {
+
+    if (traitementEnCours) return;
+
     const texteOrdre = champSaisie.value.trim();
+
     if (!texteOrdre) return;
 
-    const journal = document.getElementById('textLog');
-    journal.innerHTML = `> Analyse de la consigne : "${texteOrdre}"...\n`;
+    traitementEnCours = true;
+    boutonEnvoi.disabled = true;
 
-    fetch('/api/texte', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ commande: texteOrdre })
-    })
-    .then(r => r.json())
-    .then(data => {
-        if (data.ok) {
-            journal.innerHTML += `✓ Succès : ${data.message}\n` +
-                                 `→ Contrat JSON généré : ${JSON.stringify(data.commande_json || data.command_json, null, 2)}`;
-            champSaisie.value = '';
-        } else {
-            journal.innerHTML += `✗ Refus ou Erreur : ${data.message}\n` +
-                                 (data.commande_json || data.command_json ? `→ Tentative JSON : ${JSON.stringify(data.commande_json || data.command_json)}` : '');
+    const welcome = document.getElementById('welcomeScreen');
+
+    if (welcome) {
+        welcome.remove();
+    }
+
+    ajouterMessage('user', texteOrdre);
+
+    champSaisie.value = '';
+
+    afficherChargement();
+
+    try {
+
+        const response = await fetch('/api/texte', {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+                commande: texteOrdre
+            })
+        });
+
+        const data = await response.json().catch(() => null);
+
+        if (!data) {
+            throw new Error(`Erreur HTTP ${response.status}`);
         }
-    })
-    .catch(err => {
-        journal.innerHTML += `✗ Erreur réseau : ${err}`;
-    });
+
+        masquerChargement();
+
+        const mode = data.source === 'agent_ia'
+            ? 'Agent IA Ollama'
+            : 'Règles rapides';
+
+        if (data.ok) {
+
+            let reponse = `✓ ${data.message}\n\n`;
+            reponse += `Mode de traitement : ${mode}`;
+
+            let details = null;
+
+            if (
+                data.actions_executees &&
+                data.actions_executees.length > 0
+            ) {
+
+                details = 'Actions exécutées :\n' +
+                    JSON.stringify(data.actions_executees, null, 2);
+
+            } else if (data.commande_json || data.command_json) {
+
+                details = 'Contrat JSON généré :\n' +
+                    JSON.stringify(
+                        data.commande_json || data.command_json,
+                        null,
+                        2
+                    );
+            }
+
+            ajouterMessage('assistant', reponse, details);
+
+        } else {
+
+            ajouterMessage(
+                'assistant',
+                `⚠️ Instruction refusée ou erreur : ${data.message || 'Erreur inconnue'}`
+            );
+
+        }
+
+    } catch (error) {
+
+        masquerChargement();
+
+        ajouterMessage(
+            'assistant',
+            `Une erreur est survenue : ${error.message}\nVérifiez votre connexion avec le serveur.`
+        );
+
+    } finally {
+
+        traitementEnCours = false;
+        boutonEnvoi.disabled = false;
+        champSaisie.focus();
+
+    }
 }
+
+
+// ================================
+// COMMANDES SUGGÉRÉES
+// ================================
+
+function utiliserSuggestion(commande) {
+
+    champSaisie.value = commande;
+    envoyerCommande();
+
+}
+
+
+// ================================
+// NOUVELLE CONVERSATION
+// ================================
+
+function nouvelleConversation() {
+
+    if (traitementEnCours) return;
+
+    messages.innerHTML = `
+        <div class="welcome" id="welcomeScreen">
+
+            <div class="welcome-icon">
+                <i class="fa-solid fa-robot"></i>
+            </div>
+
+            <h1>Bonjour, que puis-je faire <span>pour vous ?</span></h1>
+
+            <p>
+                Je suis votre assistant intelligent.
+                Donnez-moi une instruction et je me charge
+                de la transmettre à votre robot Dobot.
+            </p>
+
+            <div class="suggestions">
+
+                <button class="suggestion"
+                    onclick="utiliserSuggestion('Va à X 200 Y 0 Z 30')">
+                    <strong>Déplacer le robot</strong>
+                    <small>Définir une position précise</small>
+                </button>
+
+                <button class="suggestion"
+                    onclick="utiliserSuggestion('Ferme la pince')">
+                    <strong>Contrôler la pince</strong>
+                    <small>Ouvrir ou fermer la pince</small>
+                </button>
+
+                <button class="suggestion"
+                    onclick="utiliserSuggestion('Recalage')">
+                    <strong>Recalibrer</strong>
+                    <small>Effectuer un recalage</small>
+                </button>
+
+                <button class="suggestion"
+                    onclick="utiliserSuggestion('Arrêt')">
+                    <strong>Arrêter le robot</strong>
+                    <small>Envoyer une instruction d'arrêt</small>
+                </button>
+
+            </div>
+        </div>
+    `;
+
+    champSaisie.value = '';
+    champSaisie.focus();
+
+}
+
 window.sendCommand = envoyerCommande;
+
 </script>
 {% endblock %}
+
 

@@ -5,9 +5,10 @@ Tous les modes d'interaction (manette, texte, voix, gestes, vision) produisent
 l'une de ces structures validées avant toute exécution matérielle.
 """
 
-from typing import Literal, Optional, Union, Dict, Any
+from typing import Literal, Optional, Union, Dict, Any, List, Tuple
 import re
-from pydantic import BaseModel, Field, ConfigDict
+import unicodedata
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 
 class SpecificationObjet(BaseModel):
@@ -93,6 +94,26 @@ class CommandeJog(BaseModel):
         self.axe = valeur
 
 
+class CommandeJogTemporise(BaseModel):
+    """Commande de déplacement JOG directionnel pendant une durée définie (en secondes)."""
+    model_config = ConfigDict(populate_by_name=True)
+
+    action: Literal["jog_duree", "jog_timed"] = "jog_duree"
+    direction: Literal[
+        "gauche", "droite", "avant", "arriere", "haut", "bas",
+        "left", "right", "forward", "backward", "up", "down"
+    ] = Field(..., description="Direction du mouvement articulaire")
+    duree: float = Field(1.0, alias="duration", ge=0.2, le=3.0, description="Durée du mouvement (0.2 à 3.0 s)")
+
+    @property
+    def duration(self) -> float:
+        return self.duree
+
+    @duration.setter
+    def duration(self, valeur: float):
+        self.duree = float(valeur)
+
+
 class CommandePrendreDeposer(BaseModel):
     """Commande de saisie et dépose d'un objet vers un bac de destination."""
     model_config = ConfigDict(populate_by_name=True)
@@ -131,11 +152,25 @@ class CommandeTrierTout(BaseModel):
 
 
 class CommandePince(BaseModel):
-    """Commande d'actionnement de la pince préhensile."""
+    """Commande d'actionnement de la pince préhensile (fermer, ouvrir ou désactiver)."""
     model_config = ConfigDict(populate_by_name=True)
 
     action: Literal["gripper", "pince"] = "gripper"
-    activer: bool = Field(..., alias="on", description="True = fermer la pince, False = ouvrir")
+    activer: bool = Field(False, alias="on", description="True = fermer la pince, False = ouvrir ou désactiver")
+    mode: Optional[Literal["fermer", "ouvrir", "desactiver", "close", "open", "disable"]] = Field(
+        None,
+        description="Mode explicite de la pince : fermer, ouvrir ou desactiver"
+    )
+
+    @model_validator(mode="after")
+    def _synchroniser_mode(self):
+        if self.mode is None:
+            self.mode = "fermer" if self.activer else "ouvrir"
+        elif self.mode in ("fermer", "close"):
+            self.activer = True
+        else:
+            self.activer = False
+        return self
 
     @property
     def on(self) -> bool:
@@ -189,6 +224,7 @@ TypeCommande = Union[
     CommandeDeplacerVers,
     CommandeDeplacerRelatif,
     CommandeJog,
+    CommandeJogTemporise,
     CommandePrendreDeposer,
     CommandeTrierTout,
     CommandePince,
@@ -203,6 +239,7 @@ TypeCommande = Union[
 MoveToCommand = CommandeDeplacerVers
 MoveRelCommand = CommandeDeplacerRelatif
 JogCommand = CommandeJog
+TimedJogCommand = CommandeJogTemporise
 PickPlaceCommand = CommandePrendreDeposer
 SortAllCommand = CommandeTrierTout
 GripperCommand = CommandePince
@@ -224,6 +261,7 @@ def analyser_dictionnaire_commande(donnees: Dict[str, Any]) -> TypeCommande:
         "deplacer_vers": CommandeDeplacerVers,
         "deplacer_relatif": CommandeDeplacerRelatif,
         "jog": CommandeJog,
+        "jog_duree": CommandeJogTemporise,
         "prendre_deposer": CommandePrendreDeposer,
         "trier_tout": CommandeTrierTout,
         "pince": CommandePince,
@@ -234,6 +272,7 @@ def analyser_dictionnaire_commande(donnees: Dict[str, Any]) -> TypeCommande:
         # Anglais (rétrocompatibilité)
         "move_to": CommandeDeplacerVers,
         "move_rel": CommandeDeplacerRelatif,
+        "jog_timed": CommandeJogTemporise,
         "pick_place": CommandePrendreDeposer,
         "sort_all": CommandeTrierTout,
         "gripper": CommandePince,
@@ -254,64 +293,165 @@ parse_command_dict = analyser_dictionnaire_commande
 
 # ------------------------------------------------------------------ PARSER À RÈGLES (Texte vers JSON)
 
+def _normaliser_texte(texte: str) -> str:
+    t = unicodedata.normalize("NFD", texte.strip().lower())
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+def _verifier_arret_prioritaire(t: str) -> Tuple[bool, Optional[re.Match]]:
+    ventouse_off = (
+        re.search(r"\b(arrete|arreter|coupe|desactive|relache|eteins)\s+(la\s+)?(ventouse|suction)\b", t)
+        or re.search(r"\bventouse\s+(off|0)\b", t)
+    )
+    pince_off = (
+        re.search(r"\b(arrete|arreter|coupe|desactive|relache|lache|eteins)\s+(la\s+)?(pince|gripper)\b", t)
+        or re.search(r"\bpince\s+(off|0)\b", t)
+    )
+    reste = t.replace(ventouse_off.group(0), " ") if ventouse_off else t
+    reste = reste.replace(pince_off.group(0), " ") if pince_off else reste
+    est_arret = bool(re.search(r"\b(stop|arret|arrete|arreter|urgence|bloque)\b", reste))
+    return est_arret, ventouse_off
+
+
+def _analyser_clause_texte(t: str, ventouse_off: Optional[re.Match] = None) -> Optional[TypeCommande]:
+    """Analyse une clause textuelle unique (sans séparateur de séquence)."""
+    if ventouse_off:
+        return CommandeVentouse(activer=False)
+
+    # Home / Recalage
+    if re.search(r"\b(home|recalage|recale|recaler|origine|initialise|initialiser|reinitialise|reinitialiser|maison)\b", t):
+        return CommandeRecalage()
+
+    # Pince (3 états : désactiver, ouvrir, fermer)
+    if re.search(r"\b(desactive|desactiver|coupe|couper|arrete|arreter|eteins|eteindre)\b.*\b(pince|gripper)\b", t) or re.search(r"\bpince\s+(off|0|desactive|desactivee)\b", t):
+        return CommandePince(mode="desactiver", activer=False)
+    if re.search(r"\b(ouvre|ouvrir|relache|relacher|lache|lacher)\b.*\b(pince|gripper)\b", t) or re.search(r"\bpince\s+(ouvre|ouverte|open)\b", t):
+        return CommandePince(mode="ouvrir", activer=False)
+    if re.search(r"\b(ferme|fermer|serre|serrer|active|activer|attrape|attraper|prends|prendre)\b.*\b(pince|gripper)\b", t) or re.search(r"\bpince\s+(on|1|ferme|fermee|active|activee|close)\b", t):
+        return CommandePince(mode="fermer", activer=True)
+
+    # Ventouse
+    if re.search(r"\b(active|activer|aspire|aspirer|allume|allumer)\b.*\b(ventouse|suction|aspiration)\b", t) or re.search(r"\bventouse\s+(on|1)\b", t):
+        return CommandeVentouse(activer=True)
+
+    # Déplacement absolu : "va à X 150 Y 50 Z 20", "x=150, y=50, z=20" ou "va à 150 50 20"
+    nombre = r"\s*[:=]?\s*([+-]?\d+(?:\.\d+)?)"
+    m_abs = re.search(rf"x{nombre}[\s,;]*y{nombre}[\s,;]*z{nombre}", t)
+    if m_abs:
+        x, y, z = m_abs.groups()
+        return CommandeDeplacerVers(x=float(x), y=float(y), z=float(z), r=0.0)
+    m_abs_coords = re.search(r"\b(?:va\s+a|aller\s+a|deplace(?:\s+vers)?|position)\s+([+-]?\d+(?:\.\d+)?)[\s,;]+([+-]?\d+(?:\.\d+)?)[\s,;]+([+-]?\d+(?:\.\d+)?)\b", t)
+    if m_abs_coords:
+        x, y, z = m_abs_coords.groups()
+        return CommandeDeplacerVers(x=float(x), y=float(y), z=float(z), r=0.0)
+
+    # Extraction d'une éventuelle durée ("pendant 1 seconde", "1 seconde", "1.5 s") avant les pas en mm
+    m_duree = (
+        re.search(r"\b(?:pendant\s+)?(\d+(?:\.\d+)?)\s*(?:s|sec|secondes?)\b", t)
+        or re.search(r"\bpendant\s+(\d+(?:\.\d+)?)\b", t)
+    )
+    duree_jog = max(0.2, min(3.0, float(m_duree.group(1)))) if m_duree else 1.0
+    t_sans_duree = (t[:m_duree.start()] + " " + t[m_duree.end():]).strip() if m_duree else t
+
+    # Déplacement relatif avec distance : "monte de 20", "avance de 15", "va à gauche de 20"
+    regles_relatives = [
+        (r"\b(monte|monter|haut|leve|lever|remonte|remonter)\b.*?(?:de\s+)?([+-]?\d+(?:\.\d+)?)", "Z", 1.0),
+        (r"\b(descends|descend|descendre|bas|baisse|baisser)\b.*?(?:de\s+)?([+-]?\d+(?:\.\d+)?)", "Z", -1.0),
+        (r"\b(avance|avancer|avant|forward)\b.*?(?:de\s+)?([+-]?\d+(?:\.\d+)?)", "X", 1.0),
+        (r"\b(recule|reculer|arriere|backward)\b.*?(?:de\s+)?([+-]?\d+(?:\.\d+)?)", "X", -1.0),
+        (r"\b(gauche|left)\b.*?(?:de\s+)?([+-]?\d+(?:\.\d+)?)", "Y", 1.0),
+        (r"\b(droite|right)\b.*?(?:de\s+)?([+-]?\d+(?:\.\d+)?)", "Y", -1.0),
+    ]
+    for motif, axe, signe in regles_relatives:
+        m_rel = re.search(motif, t_sans_duree)
+        if m_rel:
+            return CommandeDeplacerRelatif(axe=axe, pas=signe * abs(float(m_rel.group(2))))
+
+    # Tri global
+    if re.search(r"\b(trie|trier|tri|sort)\b", t):
+        regle = "by_shape" if ("forme" in t or "shape" in t) else "by_color"
+        return CommandeTrierTout(regle=regle)
+
+    # Prise & dépôt : "mets le cube rouge dans le bac 1"
+    m_bac = re.search(r"\b(prends?|mets?|place|deplace)\b.*\b(bac)[\s_]*(\d+)", t)
+    if m_bac:
+        forme = re.search(r"\b(cube|cylindre|pyramide)\b", t)
+        couleur = re.search(r"\b(rouge|vert|bleu|jaune)\b", t)
+        return CommandePrendreDeposer(
+            objet=SpecificationObjet(forme=forme.group(1) if forme else None,
+                                     couleur=couleur.group(1) if couleur else None),
+            destination=f"bac_{m_bac.group(3)}"
+        )
+
+    # Déplacement directionnel sans distance (JOG temporisé) : "va à gauche", "avance", "en haut"...
+    # On laisse l'agent IA gérer les adverbes qualitatifs (ex: "doucement", "lentement", "vite")
+    if not re.search(r"\b(doucement|lentement|vite|rapidement)\b", t_sans_duree):
+        regles_jog = [
+            (r"\b(gauche|left)\b", "gauche"),
+            (r"\b(droite|right)\b", "droite"),
+            (r"\b(avance|avancer|avant|forward)\b", "avant"),
+            (r"\b(recule|reculer|arriere|backward)\b", "arriere"),
+            (r"\b(monte|monter|leve|lever|remonte|remonter|haut|up)\b", "haut"),
+            (r"\b(descends|descend|descendre|baisse|baisser|bas|down)\b", "bas"),
+        ]
+        for motif, direction in regles_jog:
+            if re.search(motif, t_sans_duree):
+                return CommandeJogTemporise(direction=direction, duree=duree_jog)
+
+    return None
+
+
 def analyser_regles_texte(texte: str) -> Optional[TypeCommande]:
     """
     Parser à règles déterministe (Regex) pour les ordres textuels simples en français et anglais.
     Fournit une exécution instantanée, fiable et hors-ligne.
     """
-    t = texte.strip().lower()
+    t = _normaliser_texte(texte)
+    compose = re.search(r"\b(puis|ensuite|apres|et)\b", t)
 
-    # Arrêt / Urgence
-    if re.search(r"\b(stop|arret|arrête|urgence|bloque)\b", t):
+    est_arret, ventouse_off = _verifier_arret_prioritaire(t)
+    if est_arret:
         return CommandeArret()
 
-    # Home / Recalage
-    if re.search(r"\b(home|recalage|recale|origine|initialise)\b", t):
-        return CommandeRecalage()
+    # Phrase à plusieurs actions : on laisse analyser_sequence_texte ou l'agent IA s'en charger
+    if compose:
+        return None
 
-    # Pince
-    if re.search(r"\b(ferme|fermer)\b.*\b(pince|gripper)\b", t) or re.search(r"\bpince\s+(on|1|ferme)\b", t):
-        return CommandePince(activer=True)
-    if re.search(r"\b(ouvre|ouvrir|relache|relacher)\b.*\b(pince|gripper)\b", t) or re.search(r"\bpince\s+(off|0|ouvre)\b", t):
-        return CommandePince(activer=False)
+    return _analyser_clause_texte(t, ventouse_off=ventouse_off)
 
-    # Ventouse
-    if re.search(r"\b(active|activer|aspire|aspirer|allume)\b.*\b(ventouse|suction)\b", t) or re.search(r"\bventouse\s+(on|1)\b", t):
-        return CommandeVentouse(activer=True)
-    if re.search(r"\b(arrete|coupe|desactive|relache|eteins)\b.*\b(ventouse|suction)\b", t) or re.search(r"\bventouse\s+(off|0)\b", t):
-        return CommandeVentouse(activer=False)
 
-    # Déplacement absolu : ex "va à X 150 Y 50 Z 20" ou "move to x=150 y=50 z=20"
-    correspondance_abs = re.search(r"x\s*[:=]?\s*([+-]?\d+(?:\.\d+)?)\s*y\s*[:=]?\s*([+-]?\d+(?:\.\d+)?)\s*z\s*[:=]?\s*([+-]?\d+(?:\.\d+)?)", t)
-    if correspondance_abs:
-        x, y, z = correspondance_abs.groups()
-        return CommandeDeplacerVers(x=float(x), y=float(y), z=float(z), r=0.0)
+def analyser_sequence_texte(texte: str) -> Optional[List[TypeCommande]]:
+    """
+    Décompose une instruction en plusieurs étapes séparées par des connecteurs
+    (', ', ';', 'puis', 'ensuite', 'après', 'pour finir', 'enfin', 'et')
+    lorsque chaque étape est reconnue par les règles déterministes.
+    """
+    cmd_simple = analyser_regles_texte(texte)
+    if cmd_simple is not None:
+        return [cmd_simple]
 
-    # Déplacement relatif : ex "monte de 20", "descends de 15", "avance de 30"
-    m_monte = re.search(r"\b(monte|haut)\b.*?(?:de\s+)?([+-]?\d+(?:\.\d+)?)", t)
-    if m_monte:
-        return CommandeDeplacerRelatif(axe="Z", pas=abs(float(m_monte.group(2))))
-    m_descend = re.search(r"\b(descends|descend|bas)\b.*?(?:de\s+)?([+-]?\d+(?:\.\d+)?)", t)
-    if m_descend:
-        return CommandeDeplacerRelatif(axe="Z", pas=-abs(float(m_descend.group(2))))
+    t = _normaliser_texte(texte)
+    est_arret, _ = _verifier_arret_prioritaire(t)
+    if est_arret:
+        return [CommandeArret()]
 
-    # Tri global : "trie tout par couleur", "trie par forme"
-    if "trie" in t or "sort" in t:
-        if "forme" in t or "shape" in t:
-            return CommandeTrierTout(regle="by_shape")
-        return CommandeTrierTout(regle="by_color")
+    segments = re.split(
+        r"\s*(?:,|;|\b(?:et\s+pour\s+finir|pour\s+finir|puis|ensuite|apres|enfin|et)\b)\s*",
+        t,
+    )
+    segments = [s.strip() for s in segments if s and s.strip()]
+    if not segments:
+        return None
 
-    # Prise & dépôt : "mets le cube rouge dans le bac 1"
-    m_prise = re.search(r"\b(prends?|mets?|place|deplace)\b.*(cube|cylindre|pyramide)?.*(rouge|vert|bleu|jaune)?.*(bac\s*[_0-9]+)", t)
-    if m_prise:
-        _, forme, couleur, nom_bac = m_prise.groups()
-        destination = nom_bac.replace(" ", "_")
-        return CommandePrendreDeposer(
-            objet=SpecificationObjet(forme=forme or "cube", couleur=couleur or "rouge"),
-            destination=destination
-        )
+    commandes_seq: List[TypeCommande] = []
+    for seg in segments:
+        _, seg_ventouse_off = _verifier_arret_prioritaire(seg)
+        cmd = _analyser_clause_texte(seg, ventouse_off=seg_ventouse_off)
+        if cmd is None:
+            return None
+        commandes_seq.append(cmd)
 
-    return None
+    return commandes_seq or None
 
 
 # Alias rétrocompatible

@@ -1,110 +1,518 @@
-{% extends "base.html" %}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pilotage Manuel - Pilotage Direct du Bras - Dobot</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        header {
+            padding: 16px 120px;
+            box-sizing: border-box;
+        }
 
-{% block title %}Pilotage Manuel - Dobot{% endblock %}
-{% block header_title %}Pilotage Manuel (JOG){% endblock %}
+        @media (max-width: 760px) {
+            header {
+                padding: 14px 16px;
+                flex-direction: column;
+                gap: 10px;
+            }
+            .back-btn {
+                position: static;
+                align-self: flex-start;
+            }
+            .header-content {
+                flex-wrap: wrap;
+                justify-content: center;
+                text-align: center;
+            }
+        }
 
-{% block content %}
-<div class="workspace">
-    <!-- Panneau Manette & Contrôle Direct -->
-    <div class="panel">
-        <h2><i class="fa-solid fa-gamepad"></i> Pilotage Direct du Bras</h2>
+        .main-container {
+            width: 95%;
+            max-width: 1100px;
+            margin: 30px auto;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+        }
 
-        <div class="mode-switch">
-            <button class="mode-btn active" id="modeCart" onclick="changerMode('cart')">Cartésien (X Y Z R)</button>
-            <button class="mode-btn" id="modeJoint" onclick="changerMode('joint')">Articulaire (J1-J4)</button>
+        /* --- BOÎTIER DE LA MANETTE --- */
+        .gamepad {
+            background: linear-gradient(160deg, #242933 0%, #171a21 100%);
+            border: 4px solid #333a48;
+            border-radius: 60px;
+            padding: 35px 40px;
+            width: 100%;
+            max-width: 900px;
+            box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35), inset 0 2px 6px rgba(255, 255, 255, 0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+            position: relative;
+            box-sizing: border-box;
+        }
+
+        @media (max-width: 860px) {
+            .gamepad {
+                flex-direction: column;
+                gap: 28px;
+                padding: 30px 20px;
+                border-radius: 40px;
+            }
+        }
+
+        /* --- BLOC CROIX DIRECTIONNELLE --- */
+        .pad-section {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 12px;
+            flex-shrink: 0;
+        }
+        .pad-label {
+            color: #a0aec0;
+            font-size: 0.9rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            text-align: center;
+        }
+
+        .dpad {
+            position: relative;
+            width: 210px;
+            height: 210px;
+            box-sizing: content-box;
+            background: #111318;
+            border-radius: 50%;
+            border: 3px solid #2b313e;
+            box-shadow: inset 0 6px 14px rgba(0,0,0,0.6), 0 4px 10px rgba(0,0,0,0.2);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-shrink: 0;
+        }
+
+        .dpad-center {
+            width: 60px;
+            height: 60px;
+            box-sizing: border-box;
+            background: #1a1e26;
+            border-radius: 50%;
+            border: 2px solid #2e3543;
+            box-shadow: inset 0 2px 5px rgba(0,0,0,0.4);
+        }
+
+        .dpad-btn {
+            position: absolute;
+            padding: 0;
+            box-sizing: border-box;
+            background: linear-gradient(145deg, #2f3644, #212631);
+            border: 2px solid #434c5e;
+            color: #ffffff;
+            border-radius: 14px;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            box-shadow: 0 5px 12px rgba(0,0,0,0.4);
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            transition: transform 0.06s, background 0.1s, border-color 0.1s, box-shadow 0.1s;
+        }
+        .dpad-btn:hover {
+            border-color: var(--primary-orange);
+        }
+        .dpad-btn i {
+            font-size: 1.25rem;
+            margin-bottom: 2px;
+            color: var(--primary-orange);
+            transition: color 0.1s;
+        }
+        .dpad-btn span {
+            font-size: 0.72rem;
+            letter-spacing: 0.5px;
+        }
+        .dpad-btn:active,
+        .dpad-btn.pressed {
+            transform: scale(0.92);
+            background: var(--primary-orange);
+            border-color: #ff944d;
+            box-shadow: 0 0 18px rgba(255, 102, 0, 0.7);
+        }
+        .dpad-btn:active i,
+        .dpad-btn:active span,
+        .dpad-btn.pressed i,
+        .dpad-btn.pressed span {
+            color: #ffffff;
+        }
+
+        /* Disposition des 4 touches */
+        .btn-up    { top: 10px; left: 75px; width: 60px; height: 60px; }
+        .btn-down  { bottom: 10px; left: 75px; width: 60px; height: 60px; }
+        .btn-left  { left: 10px; top: 75px; width: 60px; height: 60px; }
+        .btn-right { right: 10px; top: 75px; width: 60px; height: 60px; }
+
+        /* --- ZONE CENTRALE DE LA MANETTE --- */
+        .gamepad-center {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 16px;
+            flex: 1;
+            min-width: 0;
+            padding: 0 12px;
+        }
+        .brand-badge {
+            color: var(--primary-orange);
+            font-weight: 900;
+            font-size: 1.1rem;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .brand-badge i { font-size: 1.3rem; }
+
+        .btn-emergency-stop {
+            background: linear-gradient(145deg, #e63946, #c1121f);
+            color: white;
+            border: 2px solid #ff4d5a;
+            border-radius: 12px;
+            padding: 14px 25px;
+            font-weight: bold;
+            font-size: 0.95rem;
+            cursor: pointer;
+            box-shadow: 0 6px 15px rgba(230, 57, 70, 0.4);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: transform 0.1s, box-shadow 0.2s;
+            width: 100%;
+            max-width: 220px;
+            justify-content: center;
+            box-sizing: border-box;
+        }
+        .btn-emergency-stop:active {
+            transform: scale(0.95);
+            box-shadow: 0 2px 8px rgba(230, 57, 70, 0.6);
+        }
+
+        .status-pill {
+            background: #111318;
+            color: #00ff66;
+            font-family: monospace;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            border: 1px solid #2e3543;
+            text-align: center;
+            width: 100%;
+            max-width: 260px;
+            box-sizing: border-box;
+            white-space: normal;
+            word-break: break-word;
+            line-height: 1.35;
+        }
+
+        .gripper-group {
+            width: 100%;
+            max-width: 260px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+        }
+        .gripper-label {
+            color: #8892a4;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 1px;
+            text-transform: uppercase;
+        }
+        .gripper-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            width: 100%;
+        }
+        .gripper-btn {
+            background: linear-gradient(145deg, #2f3644, #212631);
+            border: 2px solid #434c5e;
+            color: #ffffff;
+            border-radius: 10px;
+            padding: 8px 4px;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            font-size: 0.7rem;
+            font-weight: bold;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+            transition: transform 0.08s, background 0.15s, border-color 0.15s, box-shadow 0.15s;
+            box-sizing: border-box;
+        }
+        .gripper-btn i {
+            font-size: 0.95rem;
+            color: var(--primary-orange);
+        }
+        .gripper-btn:hover {
+            border-color: var(--primary-orange);
+        }
+        .gripper-btn:active {
+            transform: scale(0.94);
+        }
+        .gripper-btn.active {
+            background: var(--primary-orange);
+            border-color: #ff944d;
+            box-shadow: 0 0 14px rgba(255, 102, 0, 0.55);
+        }
+        .gripper-btn.active i {
+            color: #ffffff;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="/" class="back-btn"><i class="fa-solid fa-arrow-left"></i> Menu</a>
+        <div class="header-content">
+            <div class="logo-box">ENSIL-ENSCI</div>
+            <h1>Pilotage Manuel - Manette Dobot</h1>
         </div>
+    </header>
 
-        <!-- Mode Cartésien -->
-        <div class="pad" id="cartPad">
-            <div class="joystick-container">
-                <button class="joy-btn joy-up" onpointerdown="demarrerMouvement(event, 'Y', 1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-chevron-up"></i></button>
-                <button class="joy-btn joy-left" onpointerdown="demarrerMouvement(event, 'X', -1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-chevron-left"></i></button>
-                <button class="joy-center" onclick="lancerRecalage()">HOME</button>
-                <button class="joy-btn joy-right" onpointerdown="demarrerMouvement(event, 'X', 1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-chevron-right"></i></button>
-                <button class="joy-btn joy-down" onpointerdown="demarrerMouvement(event, 'Y', -1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-chevron-down"></i></button>
+    <div class="main-container">
+        <!-- MANETTE TACTILE -->
+        <div class="gamepad">
+
+            <!-- CROIX DIRECTIONNELLE GAUCHE (J1 & J2) -->
+            <div class="pad-section">
+                <span class="pad-label">Base & Bras (J1 / J2)</span>
+                <div class="dpad">
+                    <button class="dpad-btn btn-up"
+                        onpointerdown="startMove(event, 'J2', 1)"
+                        onpointerup="stopMove()" onpointercancel="stopMove()" onlostpointercapture="stopMove()">
+                        <i class="fa-solid fa-chevron-up"></i>
+                        <span>J2+</span>
+                    </button>
+                    <button class="dpad-btn btn-left"
+                        onpointerdown="startMove(event, 'J1', -1)"
+                        onpointerup="stopMove()" onpointercancel="stopMove()" onlostpointercapture="stopMove()">
+                        <i class="fa-solid fa-chevron-left"></i>
+                        <span>J1-</span>
+                    </button>
+                    <div class="dpad-center"></div>
+                    <button class="dpad-btn btn-right"
+                        onpointerdown="startMove(event, 'J1', 1)"
+                        onpointerup="stopMove()" onpointercancel="stopMove()" onlostpointercapture="stopMove()">
+                        <i class="fa-solid fa-chevron-right"></i>
+                        <span>J1+</span>
+                    </button>
+                    <button class="dpad-btn btn-down"
+                        onpointerdown="startMove(event, 'J2', -1)"
+                        onpointerup="stopMove()" onpointercancel="stopMove()" onlostpointercapture="stopMove()">
+                        <i class="fa-solid fa-chevron-down"></i>
+                        <span>J2-</span>
+                    </button>
+                </div>
             </div>
-            <div class="secondary-controls">
-                <div class="control-group">
-                    <span>Hauteur (Z)</span>
-                    <div class="btn-row">
-                        <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'Z', 1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-plus"></i></button>
-                        <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'Z', -1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-minus"></i></button>
+
+            <!-- ZONE CENTRALE (Arrêt & Statut) -->
+            <div class="gamepad-center">
+                <div class="brand-badge">
+                    <i class="fa-solid fa-gamepad"></i> DOBOT
+                </div>
+                <span style="color: #8892a4; font-size: 0.8rem; font-weight: bold; letter-spacing: 1px; text-align: center;">MODE ARTICULAIRE</span>
+
+                <button class="btn-emergency-stop" onclick="emergencyStop()">
+                    <i class="fa-solid fa-circle-stop"></i> ARRÊT
+                </button>
+
+                <div class="gripper-group">
+                    <span class="gripper-label">Contrôle Pince</span>
+                    <div class="gripper-row">
+                        <button type="button" class="gripper-btn" id="btnGripOpen" onclick="setGripper('ouvrir')" title="Ouvrir la pince">
+                            <i class="fa-solid fa-lock-open"></i>
+                            <span>Ouvrir</span>
+                        </button>
+                        <button type="button" class="gripper-btn" id="btnGripClose" onclick="setGripper('fermer')" title="Fermer la pince">
+                            <i class="fa-solid fa-lock"></i>
+                            <span>Fermer</span>
+                        </button>
+                        <button type="button" class="gripper-btn active" id="btnGripDisable" onclick="setGripper('desactiver')" title="Désactiver la pince (couper la pompe)">
+                            <i class="fa-solid fa-power-off"></i>
+                            <span>Désactiver</span>
+                        </button>
                     </div>
                 </div>
-                <div class="control-group">
-                    <span>Rotation (R)</span>
-                    <div class="btn-row">
-                        <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'R', 1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-rotate-left"></i></button>
-                        <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'R', -1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-rotate-right"></i></button>
-                    </div>
+
+                <div class="status-pill" id="statusPill">Prêt</div>
+            </div>
+
+            <!-- CROIX DIRECTIONNELLE DROITE (J3 & J4) -->
+            <div class="pad-section">
+                <span class="pad-label">Avant-Bras & Outil (J3 / J4)</span>
+                <div class="dpad">
+                    <button class="dpad-btn btn-up"
+                        onpointerdown="startMove(event, 'J3', 1)"
+                        onpointerup="stopMove()" onpointercancel="stopMove()" onlostpointercapture="stopMove()">
+                        <i class="fa-solid fa-chevron-up"></i>
+                        <span>J3+</span>
+                    </button>
+                    <button class="dpad-btn btn-left"
+                        onpointerdown="startMove(event, 'J4', -1)"
+                        onpointerup="stopMove()" onpointercancel="stopMove()" onlostpointercapture="stopMove()">
+                        <i class="fa-solid fa-rotate-left"></i>
+                        <span>J4-</span>
+                    </button>
+                    <div class="dpad-center"></div>
+                    <button class="dpad-btn btn-right"
+                        onpointerdown="startMove(event, 'J4', 1)"
+                        onpointerup="stopMove()" onpointercancel="stopMove()" onlostpointercapture="stopMove()">
+                        <i class="fa-solid fa-rotate-right"></i>
+                        <span>J4+</span>
+                    </button>
+                    <button class="dpad-btn btn-down"
+                        onpointerdown="startMove(event, 'J3', -1)"
+                        onpointerup="stopMove()" onpointercancel="stopMove()" onlostpointercapture="stopMove()">
+                        <i class="fa-solid fa-chevron-down"></i>
+                        <span>J3-</span>
+                    </button>
                 </div>
             </div>
-        </div>
 
-        <!-- Mode Articulaire -->
-        <div class="pad" id="jointPad" hidden>
-            <div class="control-group" style="width: 100%; margin-bottom: 8px;">
-                <span>J1 — Base</span>
-                <div class="btn-row">
-                    <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'J1', -1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-minus"></i></button>
-                    <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'J1', 1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-plus"></i></button>
-                </div>
-            </div>
-            <div class="control-group" style="width: 100%; margin-bottom: 8px;">
-                <span>J2 — Bras Arrière</span>
-                <div class="btn-row">
-                    <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'J2', -1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-minus"></i></button>
-                    <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'J2', 1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-plus"></i></button>
-                </div>
-            </div>
-            <div class="control-group" style="width: 100%; margin-bottom: 8px;">
-                <span>J3 — Avant-Bras</span>
-                <div class="btn-row">
-                    <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'J3', -1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-minus"></i></button>
-                    <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'J3', 1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-plus"></i></button>
-                </div>
-            </div>
-            <div class="control-group" style="width: 100%; margin-bottom: 8px;">
-                <span>J4 — Rotation Outil</span>
-                <div class="btn-row">
-                    <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'J4', -1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-minus"></i></button>
-                    <button class="sub-btn" onpointerdown="demarrerMouvement(event, 'J4', 1)" onpointerup="arreterMouvement()" onpointercancel="arreterMouvement()"><i class="fa-solid fa-plus"></i></button>
-                </div>
-            </div>
         </div>
-
-        <div class="speed-box">
-            <b>Vitesse</b>
-            <input type="range" id="speed" min="1" max="100" value="100" oninput="modifierAffichageVitesse(this.value)" onchange="changerVitesse(this.value)">
-            <b id="speedVal">100 %</b>
-        </div>
-
-        <div class="tool-row">
-            <button class="sub-btn" id="btnSuction" onclick="basculerEffecteur('ventouse')"><i class="fa-solid fa-wind"></i> Ventouse : OFF</button>
-            <button class="sub-btn" id="btnGripper" onclick="basculerEffecteur('pince')"><i class="fa-solid fa-hand-back-fist"></i> Pince : OUVERTE</button>
-        </div>
-
-        <div class="action-row">
-            <button class="home-btn" onclick="lancerRecalage()"><i class="fa-solid fa-house"></i> HOME</button>
-            <button class="stop-btn" onclick="arretUrgence()"><i class="fa-solid fa-octagon-xmark"></i> ARRÊT</button>
-        </div>
-
-        <div class="pose-display" id="poseDisplay">X: 0.00 | Y: 0.00 | Z: 0.00 | R: 0.00</div>
-        <div class="pose-display" id="jointDisplay">J1: 0.00 | J2: 0.00 | J3: 0.00 | J4: 0.00</div>
     </div>
 
-    <!-- Panneau Retour Vidéo -->
-    <div class="panel">
-        <h2><i class="fa-solid fa-video"></i> Vue Vidéo</h2>
-        <div class="video-box">
-            <img src="/video_feed" alt="Flux Vidéo Partagé">
-        </div>
-        <p id="actionStatus" style="margin-top: 15px; font-style: italic; color: #666; font-size: 0.9rem;">Prêt à exécuter les mouvements tactiles.</p>
-    </div>
-</div>
-{% endblock %}
+    <script>
+        let holding = false;
+        let activeBtn = null;
+        let beatTimer = null;
+        let beatPending = false;
+        let chain = Promise.resolve();
 
-{% block extra_scripts %}
-<script src="{{ url_for('static', filename='js/manuel.js') }}"></script>
-{% endblock %}
+        function setStatus(msg) {
+            if (msg) document.getElementById('statusPill').innerText = msg;
+        }
 
+        function post(url, body) {
+            return fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body || {})
+            }).then(res => res.json());
+        }
+
+        function enqueue(url, body) {
+            chain = chain.then(() => post(url, body)).then(d => {
+                setStatus(d.dernier_message || d.message);
+            }).catch(() => {
+                setStatus('Erreur réseau');
+            });
+            return chain;
+        }
+
+        // Battement indépendant de la file start/stop pour ne jamais retarder la prise de contrôle ni l'arrêt
+        function beat() {
+            if (!holding || beatPending) return;
+            beatPending = true;
+            post('/api/jog/beat').catch(() => {}).finally(() => { beatPending = false; });
+        }
+
+        function startMove(ev, axis, direction) {
+            if (holding && activeBtn === ev.currentTarget) return;
+            if (holding) stopMove();
+            holding = true;
+            activeBtn = ev.currentTarget;
+            activeBtn.classList.add('pressed');
+            try { activeBtn.setPointerCapture(ev.pointerId); } catch (e) {}
+            enqueue('/api/jog/start', { axis: axis, dir: direction });
+            beatTimer = setInterval(beat, 150);
+        }
+
+        function stopMove() {
+            if (!holding) return;
+            holding = false;
+            if (activeBtn) {
+                activeBtn.classList.remove('pressed');
+                activeBtn = null;
+            }
+            clearInterval(beatTimer);
+            beatTimer = null;
+            enqueue('/api/jog/stop');
+        }
+
+        function emergencyStop() {
+            holding = false;
+            if (activeBtn) {
+                activeBtn.classList.remove('pressed');
+                activeBtn = null;
+            }
+            clearInterval(beatTimer);
+            beatTimer = null;
+            post('/api/stop').then(d => {
+                setStatus(d.dernier_message || d.message || "ARRÊT D'URGENCE");
+            }).catch(() => setStatus('Erreur arrêt'));
+        }
+
+        function syncGripperUI(etat) {
+            const map = {
+                ouverte: 'btnGripOpen',
+                fermee: 'btnGripClose',
+                desactivee: 'btnGripDisable'
+            };
+            Object.values(map).forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.remove('active');
+            });
+            const actifEl = document.getElementById(map[etat]);
+            if (actifEl) actifEl.classList.add('active');
+        }
+
+        function setGripper(mode) {
+            post('/api/effecteur', { outil: 'pince', mode: mode }).then(d => {
+                setStatus(d.dernier_message || d.message);
+                if (d.pince_etat) syncGripperUI(d.pince_etat);
+            }).catch(() => setStatus('Erreur commande pince'));
+        }
+
+        // Rafraîchissement de l'état au repos (ex: recalage automatique en cours) sans gêner le JOG
+        function refreshStatus() {
+            if (holding) return;
+            fetch('/api/statut')
+                .then(res => res.json())
+                .then(d => {
+                    if (!holding) {
+                        setStatus(d.dernier_message || d.message);
+                        if (d.pince_etat) syncGripperUI(d.pince_etat);
+                    }
+                })
+                .catch(() => {});
+        }
+
+        window.addEventListener('pointerup', stopMove);
+        window.addEventListener('pointercancel', stopMove);
+        window.addEventListener('blur', stopMove);
+        document.addEventListener('visibilitychange', () => { if (document.hidden) stopMove(); });
+
+        // Désactivation du menu contextuel tactile
+        document.addEventListener('contextmenu', e => e.preventDefault());
+
+        refreshStatus();
+        setInterval(refreshStatus, 600);
+    </script>
+</body>
+</html>

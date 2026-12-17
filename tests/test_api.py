@@ -40,6 +40,13 @@ def test_html_views(client):
     r_texte = client.get("/texte")
     assert r_texte.status_code == 200
 
+    r_gestes = client.get("/gestes")
+    assert r_gestes.status_code == 200
+    assert b"Pilotage Gestuel - Dobot Magician" in r_gestes.data
+
+    r_gesture = client.get("/gesture")
+    assert r_gesture.status_code == 200
+
 
 def test_api_status(client):
     res_en = client.get("/api/status")
@@ -147,9 +154,51 @@ def test_api_text_pipeline(client):
     assert d_fr["commande_json"]["axe"] == "Z"
     assert d_fr["commande_json"]["pas"] == -10.0
 
-    # Ordre inintelligible
+    # Ordre inintelligible (sans Ollama/LangGraph actif -> 422)
     res_bad = client.post("/api/texte", json={"commande": "blabla incompréhensible"})
     assert res_bad.status_code == 422
+
+
+def test_api_texte_repli_agent_ia(client):
+    # Simule la présence d'un agent IA opérationnel sur l'application
+    class FauxAgentIA:
+        def executer_requete(self, texte: str):
+            return {
+                "ok": True,
+                "message": "Bras déplacé vers la gauche pendant 1.0 s.",
+                "reponse": "Bras déplacé vers la gauche pendant 1.0 s.",
+                "actions_executees": [
+                    {
+                        "commande": {"action": "jog_duree", "direction": "gauche", "duree": 1.0},
+                        "ok": True,
+                        "message": "Commande 'jog_duree' ajoutée à la file d'attente."
+                    }
+                ],
+                "source": "agent_ia"
+            }
+
+    client.application.view_functions["principal.api_texte"]
+    # Remplacement temporaire via une nouvelle app avec faux agent
+    from app.main import charger_configuration
+    from app.api.routes import creer_routes
+    from flask import Flask
+    app_test = Flask(__name__)
+    bp = creer_routes(
+        client.application.controleur_dobot,
+        client.application.executeur_commandes,
+        client.application.verificateur_securite,
+        agent_ia=FauxAgentIA()
+    )
+    app_test.register_blueprint(bp)
+
+    with app_test.test_client() as c:
+        res = c.post("/api/texte", json={"commande": "tourne doucement à gauche"})
+        assert res.status_code == 200
+        d = res.get_json()
+        assert d["ok"] is True
+        assert d["source"] == "agent_ia"
+        assert d["commande_json"]["action"] == "jog_duree"
+        assert d["commande_json"]["direction"] == "gauche"
 
 
 def test_api_emergency_stop(client):
@@ -160,3 +209,19 @@ def test_api_emergency_stop(client):
     res_fr = client.post("/api/arret")
     assert res_fr.status_code == 200
     assert res_fr.get_json()["ok"] is True
+
+
+def test_api_gestes(client):
+    res_statut = client.get("/api/gestes/statut")
+    assert res_statut.status_code == 200
+    donnees = res_statut.get_json()
+    assert "actif" in donnees
+    assert "libelle" in donnees
+
+    res_pause = client.post("/api/gestes/basculer", json={"actif": False})
+    assert res_pause.status_code == 200
+    assert res_pause.get_json()["actif"] is False
+
+    res_reprise = client.post("/api/gesture/toggle", json={"enabled": True})
+    assert res_reprise.status_code == 200
+    assert res_reprise.get_json()["enabled"] is True

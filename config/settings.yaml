@@ -8,6 +8,9 @@ robot:
   # Si true ou si la connexion échoue, active la simulation logicielle (DobotSimule / MockDobot)
   mock: false
   simulation: false
+  # Recalage HOME automatique dès la connexion au bras physique
+  recalage_auto: true
+  auto_home: true
   # Timeout d'absence de battement en JOG (secondes)
   jog_timeout: 0.5
   delai_jog: 0.5
@@ -18,16 +21,16 @@ robot:
 vitesses:
   vitesse_par_defaut: 200
   acceleration_par_defaut: 200
-  vitesse_jog: 150
-  acceleration_jog: 300
-  ratio_jog_par_defaut: 100
+  vitesse_jog: 50
+  acceleration_jog: 100
+  ratio_jog_par_defaut: 60
 
 speeds:
   default_velocity: 200
   default_acceleration: 200
-  jog_velocity: 150
-  jog_acceleration: 300
-  default_jog_ratio: 100
+  jog_velocity: 50
+  jog_acceleration: 100
+  default_jog_ratio: 60
 
 securite:
   # Enveloppe de travail cartésienne autorisée (en mm)
@@ -80,3 +83,9 @@ server:
   host: "0.0.0.0"
   port: 5000
   debug: false
+
+ia:
+  # Modèle Ollama utilisé en repli automatique sur /api/texte
+  modele_ollama: "bras-robot:latest"
+  url_ollama: "http://localhost:11434"
+  temperature: 0.0

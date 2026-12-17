@@ -3,37 +3,225 @@
 {% block title %}Commande Vocale - Dobot{% endblock %}
 {% block header_title %}Commande Vocale (STT){% endblock %}
 
+{% block extra_head %}
+<style>
+    .voice-mic-pulse {
+        animation: micPulse 1.2s infinite;
+    }
+    @keyframes micPulse {
+        0%   { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0.55); }
+        70%  { box-shadow: 0 0 0 18px rgba(220, 53, 69, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(220, 53, 69, 0); }
+    }
+    .voice-fallback {
+        display: flex;
+        gap: 8px;
+        margin-top: 16px;
+    }
+    .voice-fallback input {
+        margin-bottom: 0;
+        flex: 1;
+    }
+    .voice-fallback button {
+        width: auto;
+        white-space: nowrap;
+        padding: 12px 18px;
+    }
+    .voice-hints {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        justify-content: center;
+        margin-top: 14px;
+    }
+    .voice-chip {
+        background: #fff3ea;
+        color: var(--primary-orange);
+        border: 1px solid #ffd1b3;
+        border-radius: 20px;
+        padding: 6px 12px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+    .voice-chip:hover {
+        background: var(--primary-orange);
+        color: white;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
 <div class="standard-box" style="text-align: center;">
     <h3>Enregistrement vocal via microphone</h3>
-    <button class="joy-btn" id="micBtn" style="position: static; margin: 25px auto; width: 90px; height: 90px; font-size: 2.2rem;" onclick="basculerEnregistrement()">
+    <button class="joy-btn" id="micBtn" style="position: static; margin: 20px auto; width: 90px; height: 90px; font-size: 2.2rem;" onclick="basculerEnregistrement()">
         <i class="fa-solid fa-microphone"></i>
     </button>
-    <p id="voiceStatus" style="font-style: italic; color: #666;">Cliquez sur le micro pour parler.</p>
-    <div class="log-console" id="voiceLog">Journal vocal prêt...</div>
+    <p id="voiceStatus" style="font-style: italic; color: #666;">Cliquez sur le micro pour parler (français).</p>
+
+    <div class="voice-hints">
+        <button type="button" class="voice-chip" onclick="envoyerTexteVocal('Ferme la pince')">Ferme la pince</button>
+        <button type="button" class="voice-chip" onclick="envoyerTexteVocal('Ouvre la pince')">Ouvre la pince</button>
+        <button type="button" class="voice-chip" onclick="envoyerTexteVocal('Désactive la pince')">Désactive la pince</button>
+        <button type="button" class="voice-chip" onclick="envoyerTexteVocal('Bouge à gauche pendant 1 seconde')">Gauche 1s</button>
+        <button type="button" class="voice-chip" onclick="envoyerTexteVocal('Monte de 20')">Monte de 20</button>
+        <button type="button" class="voice-chip" onclick="envoyerTexteVocal('Recalage')">Recalage</button>
+        <button type="button" class="voice-chip" onclick="envoyerTexteVocal('Arrêt')">Arrêt</button>
+    </div>
+
+    <div class="voice-fallback">
+        <input type="text" id="voiceTextInput" class="custom-input" placeholder="Transcription vocale ou saisie directe..." onkeydown="if(event.key==='Enter') envoyerDepuisChamp()">
+        <button type="button" class="primary-btn" onclick="envoyerDepuisChamp()">
+            <i class="fa-solid fa-paper-plane"></i> Exécuter
+        </button>
+    </div>
+
+    <div class="log-console" id="voiceLog" style="text-align: left;">Journal vocal prêt...</div>
 </div>
 {% endblock %}
 
 {% block extra_scripts %}
 <script>
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 let enEnregistrement = false;
-function basculerEnregistrement() {
-    enEnregistrement = !enEnregistrement;
-    const bouton = document.getElementById('micBtn');
-    const statut = document.getElementById('voiceStatus');
-    const journal = document.getElementById('voiceLog');
+let reconnaissance = null;
+let arretVolontaire = false;
 
-    if (enEnregistrement) {
-        bouton.style.backgroundColor = 'var(--danger-red)';
-        statut.innerText = "Écoute en cours (micro activé)... Parlez maintenant.";
-        journal.innerText = "> Capture audio en cours...";
+function ajouterJournal(ligne) {
+    const journal = document.getElementById('voiceLog');
+    if (journal.innerText === 'Journal vocal prêt...') {
+        journal.innerText = ligne;
     } else {
-        bouton.style.backgroundColor = 'var(--primary-orange)';
-        statut.innerText = "Traitement audio terminé.";
-        journal.innerText = "> Extrait audio transmis pour transcription STT (Whisper).";
+        journal.innerText = `${ligne}\n${journal.innerText}`;
     }
 }
+
+async function envoyerTexteVocal(texte) {
+    const consigne = (texte || '').trim();
+    if (!consigne) return;
+
+    const champ = document.getElementById('voiceTextInput');
+    const statut = document.getElementById('voiceStatus');
+    if (champ) champ.value = consigne;
+
+    ajouterJournal(`> Parlé : "${consigne}"`);
+    try {
+        const res = await fetch('/api/voix', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ transcript: consigne })
+        });
+        const data = await res.json().catch(() => null);
+        if (!data) {
+            ajouterJournal(`✗ Erreur HTTP ${res.status}`);
+            return;
+        }
+        if (data.ok) {
+            statut.innerText = `Commande exécutée : "${consigne}"`;
+            const detail = data.actions_executees
+                ? `${data.actions_executees.length} action(s)`
+                : JSON.stringify(data.commande_json || data.command_json);
+            ajouterJournal(`✓ ${data.message} (${detail})`);
+        } else {
+            statut.innerText = `Consigne non reconnue : "${consigne}"`;
+            ajouterJournal(`⚠ ${data.message || 'Erreur inconnue'}`);
+        }
+    } catch (e) {
+        ajouterJournal(`✗ Erreur réseau : ${e.message}`);
+    }
+}
+
+function envoyerDepuisChamp() {
+    const champ = document.getElementById('voiceTextInput');
+    if (champ && champ.value.trim()) {
+        envoyerTexteVocal(champ.value.trim());
+    }
+}
+
+function initialiserReconnaissance() {
+    if (!SpeechRec) return null;
+    const rec = new SpeechRec();
+    rec.lang = 'fr-FR';
+    rec.interimResults = true;
+    rec.continuous = true;
+
+    rec.onresult = (event) => {
+        let intermediaire = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+            const transcription = event.results[i][0].transcript.trim();
+            if (event.results[i].isFinal) {
+                envoyerTexteVocal(transcription);
+            } else {
+                intermediaire += transcription + ' ';
+            }
+        }
+        if (intermediaire.trim()) {
+            document.getElementById('voiceStatus').innerText = `Écoute : "${intermediaire.trim()}"...`;
+        }
+    };
+
+    rec.onerror = (event) => {
+        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+            arretVolontaire = true;
+            mettreAJourEtatMicro(false);
+            document.getElementById('voiceStatus').innerText = "Accès au microphone refusé (autorisez le micro ou utilisez http://localhost:5000).";
+            ajouterJournal('⚠ Permission microphone refusée par le navigateur.');
+        } else if (event.error !== 'no-speech' && event.error !== 'aborted') {
+            ajouterJournal(`⚠ Erreur reconnaissance vocale : ${event.error}`);
+        }
+    };
+
+    rec.onend = () => {
+        // Relance automatiquement tant que l'utilisateur n'a pas coupé le micro
+        if (enEnregistrement && !arretVolontaire) {
+            try { rec.start(); } catch (e) {}
+        } else {
+            mettreAJourEtatMicro(false);
+        }
+    };
+    return rec;
+}
+
+function mettreAJourEtatMicro(actif) {
+    enEnregistrement = actif;
+    const bouton = document.getElementById('micBtn');
+    if (actif) {
+        bouton.style.backgroundColor = 'var(--danger-red)';
+        bouton.classList.add('voice-mic-pulse');
+    } else {
+        bouton.style.backgroundColor = 'var(--primary-orange)';
+        bouton.classList.remove('voice-mic-pulse');
+    }
+}
+
+function basculerEnregistrement() {
+    const statut = document.getElementById('voiceStatus');
+
+    if (!SpeechRec) {
+        statut.innerText = "Reconnaissance vocale navigateur indisponible (utilisez Chrome/Edge ou saisissez la commande ci-dessous).";
+        ajouterJournal('⚠ Web Speech API absente dans ce navigateur.');
+        return;
+    }
+
+    if (!enEnregistrement) {
+        if (!reconnaissance) reconnaissance = initialiserReconnaissance();
+        arretVolontaire = false;
+        mettreAJourEtatMicro(true);
+        statut.innerText = "Écoute en cours (fr-FR)... Parlez maintenant.";
+        ajouterJournal('> Micro activé, en attente de parole...');
+        try {
+            reconnaissance.start();
+        } catch (e) {
+            // Déjà démarré
+        }
+    } else {
+        arretVolontaire = true;
+        mettreAJourEtatMicro(false);
+        statut.innerText = "Micro arrêté. Cliquez pour parler de nouveau.";
+        try { reconnaissance.stop(); } catch (e) {}
+    }
+}
+
 window.toggleRecord = basculerEnregistrement;
 </script>
 {% endblock %}
-

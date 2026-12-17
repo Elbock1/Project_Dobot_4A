@@ -12,6 +12,7 @@ from app.core.commandes import (
     TypeCommande,
     CommandeDeplacerVers,
     CommandeDeplacerRelatif,
+    CommandeJogTemporise,
     CommandePince,
     CommandeVentouse,
     CommandeRecalage,
@@ -79,6 +80,16 @@ class ExecuteurCommandes:
                 return self.controleur.arret_urgence()
             return self.controleur.emergency_stop()
 
+        non_gerees = {
+            "CommandePrendreDeposer": "La prise et dépose n'est pas encore implémentée.",
+            "CommandeTrierTout": "Le tri automatique n'est pas encore implémenté.",
+            "CommandeClarification": "La demande de précision n'est pas exécutable.",
+            "CommandeJog": "Le JOG continu passe par /api/jog/demarrer.",
+        }
+        motif = non_gerees.get(type(commande).__name__)
+        if motif:
+            return {"ok": False, "message": motif}
+
         # Validation de sécurité préalable
         pose_courante = getattr(self.controleur, 'cible', getattr(self.controleur, 'target', {}))
         if hasattr(self.securite, 'valider_commande'):
@@ -112,7 +123,18 @@ class ExecuteurCommandes:
 
     _worker_loop = _boucle_travailleur
 
+    def _attendre_fin_recalage(self, delai_max: float = 40.0):
+        """Attend la fin d'un éventuel recalage automatique avant d'exécuter un mouvement."""
+        echeance = time.time() + delai_max
+        while getattr(self.controleur, 'occupe', getattr(self.controleur, 'busy', False)) and self._en_cours:
+            if time.time() >= echeance:
+                break
+            time.sleep(0.1)
+
     def _distribuer(self, commande: TypeCommande):
+        if isinstance(commande, (CommandeDeplacerVers, CommandeDeplacerRelatif, CommandeJogTemporise, CommandePince, CommandeVentouse)):
+            self._attendre_fin_recalage()
+
         if isinstance(commande, CommandeDeplacerVers):
             if hasattr(self.controleur, 'deplacer_vers'):
                 self.controleur.deplacer_vers(commande.x, commande.y, commande.z, commande.r, attente=True)
@@ -123,16 +145,21 @@ class ExecuteurCommandes:
             axe = getattr(commande, 'axe', getattr(commande, 'axis', 'X'))
             pas = getattr(commande, 'pas', getattr(commande, 'step', 0.0))
             if hasattr(self.controleur, 'deplacer_relatif'):
-                self.controleur.deplacer_relatif(axe, pas)
+                self.controleur.deplacer_relatif(axe, pas, attente=True)
             else:
                 self.controleur.move_relative(axe, pas)
 
+        elif isinstance(commande, CommandeJogTemporise):
+            if hasattr(self.controleur, 'deplacer_jog_duree'):
+                self.controleur.deplacer_jog_duree(commande.direction, commande.duree)
+
         elif isinstance(commande, CommandePince):
-            actif = getattr(commande, 'activer', getattr(commande, 'on', False))
+            mode = getattr(commande, 'mode', None)
+            valeur = mode if mode else getattr(commande, 'activer', getattr(commande, 'on', False))
             if hasattr(self.controleur, 'regler_effecteur'):
-                self.controleur.regler_effecteur("pince", actif)
+                self.controleur.regler_effecteur("pince", valeur)
             else:
-                self.controleur.set_effector("gripper", actif)
+                self.controleur.set_effector("gripper", valeur)
 
         elif isinstance(commande, CommandeVentouse):
             actif = getattr(commande, 'activer', getattr(commande, 'on', False))

@@ -43,15 +43,23 @@ dobot-ai/
 │   │   ├── controleur.py        # ControleurDobot unifié (gestion JOG, chien de garde, télémétrie)
 │   │   ├── simulation.py        # Simulateur logiciel DobotSimule (développement sans bras)
 │   │   └── recalage.py          # Procédure HOME sécurisée
+│   ├── gestures/
+│   │   └── detecteur_gestes.py  # Détection gestuelle MediaPipe & pilotage articulaire/pince
+│   ├── nlu/
+│   │   └── agent_llm.py         # Agent conversationnel LangGraph + Ollama (repli NLU)
 │   ├── vision/
 │   │   └── camera.py            # ServiceCamera partagé (cross-platform + mire synthétique)
 │   └── web/
 │       ├── templates/           # Pages HTML (base, index, manuel, texte, voix, gestes, image)
 │       └── static/              # CSS et JS client (manette tactile fluide en français)
+├── models/
+│   └── hand_landmarker.task     # Modèle MediaPipe HandLandmarker (21 points clés)
 ├── tests/
 │   ├── test_commandes.py        # Tests unitaires des schémas Pydantic et règles NLU
 │   ├── test_securite.py         # Tests des bornes de sécurité et validation d'enveloppe
 │   ├── test_simulation.py       # Tests de déplacement simulé et dynamique JOG
+│   ├── test_gestes.py           # Tests unitaires de reconnaissance et pilotage gestuel
+│   ├── test_agent_nlu.py        # Tests de SafeDobot, JOG temporisé et agent IA NLU
 │   └── test_api.py              # Tests d'intégration Flask des routes et de l'API
 ├── docker-compose.yml           # Déploiement multi-services (app Flask + serveur LLM llama.cpp)
 ├── Dockerfile                   # Conteneurisation pour Raspberry Pi 5

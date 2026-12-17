@@ -47,11 +47,11 @@ function enfilerRequete(url, corps) {
     return chaineRequetes;
 }
 
-// Battement léger (aucun appel série sur le serveur, simple rafraîchissement d'horodatage)
+// Battement léger indépendant de la file start/stop pour éviter tout retard de commande
 function battement() {
-    if (battementEnAttente) return;
+    if (!maintenu || battementEnAttente) return;
     battementEnAttente = true;
-    enfilerRequete('/api/jog/battement').finally(() => { battementEnAttente = false; });
+    envoyerJSON('/api/jog/battement').catch(() => {}).finally(() => { battementEnAttente = false; });
 }
 
 function demarrerMouvement(evenement, axe, pas) {
@@ -62,7 +62,7 @@ function demarrerMouvement(evenement, axe, pas) {
     } catch (e) {}
 
     enfilerRequete('/api/jog/demarrer', { axe: axe, direction: pas > 0 ? 1 : -1 });
-    minuteurBattement = setInterval(battement, 100);
+    minuteurBattement = setInterval(battement, 150);
 }
 
 function arreterMouvement() {

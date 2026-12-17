@@ -86,6 +86,33 @@ header h1 {
     background: #bd2130;
 }
 
+@media (max-width: 760px) {
+    header {
+        padding: 12px 14px;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 10px;
+        box-sizing: border-box;
+    }
+    .back-btn,
+    .header-estop {
+        position: static;
+        padding: 7px 12px;
+        font-size: 0.9rem;
+    }
+    .header-content {
+        order: 3;
+        width: 100%;
+        justify-content: center;
+        text-align: center;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    header h1 {
+        font-size: 1.15rem;
+    }
+}
+
 /* Grille du Menu */
 .menu-container {
     display: grid;

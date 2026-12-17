@@ -9,7 +9,7 @@ from typing import Dict, Any, Optional, Tuple
 from app.robot import protocole
 
 
-def attendre_fin_mouvement(appareil, attente_min: float = 2.0, stabilite_requise: float = 1.5, delai_max: float = 30.0) -> bool:
+def attendre_fin_mouvement(appareil, attente_min: float = 2.0, stabilite_requise: float = 1.5, delai_max: float = 30.0, annule=None) -> bool:
     """Attend que la pose du bras se stabilise."""
     time.sleep(attente_min)
     temps_debut = time.time()
@@ -17,6 +17,8 @@ def attendre_fin_mouvement(appareil, attente_min: float = 2.0, stabilite_requise
     temps_stable = None
 
     while time.time() - temps_debut < delai_max:
+        if annule and annule():
+            return False
         pose_actuelle = appareil.pose() if hasattr(appareil, 'pose') else None
         if pose_actuelle:
             courante = tuple(round(v, 1) for v in pose_actuelle[:4])
@@ -35,7 +37,7 @@ def attendre_fin_mouvement(appareil, attente_min: float = 2.0, stabilite_requise
 wait_until_motion_finished = attendre_fin_mouvement
 
 
-def executer_sequence_recalage(appareil, simulation: bool = False, tolerance: float = 3.0, **kwargs) -> Dict[str, Any]:
+def executer_sequence_recalage(appareil, simulation: bool = False, tolerance: float = 3.0, annule=None, **kwargs) -> Dict[str, Any]:
     """
     Exécute la séquence de recalage matériel ou simulé :
     1. Lecture de la position HOME cible
@@ -61,9 +63,9 @@ def executer_sequence_recalage(appareil, simulation: bool = False, tolerance: fl
 
     # 2. Effacement des alarmes
     protocole.effacer_alarmes(appareil)
-    time.sleep(0.3)
+    time.sleep(0.2)
 
-    # 3. Déclenchement du recalage
+    # 3. Déclenchement du recalage (vide la file -> HOME -> démarre la file)
     protocole.declencher_commande_recalage(appareil)
 
     # 4. Attente de stabilisation
@@ -71,7 +73,10 @@ def executer_sequence_recalage(appareil, simulation: bool = False, tolerance: fl
         time.sleep(1.5)  # En simulation, le recalage prend 1.5s
         termine = True
     else:
-        termine = attendre_fin_mouvement(appareil, attente_min=3.0, stabilite_requise=2.0, delai_max=35.0)
+        termine = attendre_fin_mouvement(appareil, attente_min=3.0, stabilite_requise=2.0, delai_max=35.0, annule=annule)
+
+    if annule and annule():
+        return {"ok": False, "message": "Recalage interrompu par un arrêt d'urgence.", "pose": None}
 
     # 5. Contrôle de la pose finale
     pose_finale = appareil.pose() if hasattr(appareil, 'pose') else None

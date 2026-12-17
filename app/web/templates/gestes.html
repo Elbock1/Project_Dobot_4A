@@ -1,18 +1,354 @@
 {% extends "base.html" %}
 
 {% block title %}Suivi de Gestes - Dobot{% endblock %}
-{% block header_title %}Reconnaissance Gestuelle{% endblock %}
+{% block header_title %}Pilotage Gestuel - Dobot Magician{% endblock %}
+
+{% block extra_head %}
+<style>
+    .conteneur-gestes {
+        width: 95%;
+        max-width: 1000px;
+        margin: 25px auto;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 20px;
+    }
+
+    /* --- CADRE VIDÉO --- */
+    .carte-video {
+        background: #171a21;
+        border-radius: 20px;
+        padding: 15px;
+        box-shadow: 0 12px 30px rgba(0, 0, 0, 0.25);
+        border: 3px solid #2d3342;
+        width: 100%;
+        max-width: 680px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        box-sizing: border-box;
+    }
+
+    .cadre-camera {
+        width: 100%;
+        height: 440px;
+        max-height: 58vh;
+        background: #000;
+        border-radius: 12px;
+        overflow: hidden;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        border: 2px solid #3d4559;
+    }
+
+    .cadre-camera img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    /* --- BARRE DE CONTRÔLE --- */
+    .barre-controles {
+        display: flex;
+        gap: 12px;
+        width: 100%;
+        margin-top: 15px;
+        justify-content: center;
+        flex-wrap: wrap;
+    }
+
+    .bouton-bascule {
+        background: #2a2f3d;
+        color: #ffffff;
+        border: 2px solid #434c5e;
+        padding: 12px 22px;
+        border-radius: 10px;
+        font-size: 0.95rem;
+        font-weight: bold;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        transition: all 0.2s;
+    }
+
+    .bouton-bascule.actif {
+        background: #198754;
+        border-color: #20c997;
+        box-shadow: 0 0 15px rgba(25, 135, 84, 0.4);
+    }
+
+    .bouton-bascule.en-pause {
+        background: #6c757d;
+        border-color: #adb5bd;
+    }
+
+    .bouton-arret {
+        background: linear-gradient(145deg, #e63946, #c1121f);
+        color: white;
+        border: 2px solid #ff4d5a;
+        border-radius: 10px;
+        padding: 12px 22px;
+        font-weight: bold;
+        font-size: 0.95rem;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        transition: transform 0.1s;
+    }
+    .bouton-arret:active {
+        transform: scale(0.95);
+    }
+
+    .badge-statut {
+        background: #111318;
+        color: #00ff66;
+        font-family: monospace;
+        padding: 10px 20px;
+        border-radius: 10px;
+        font-size: 0.95rem;
+        border: 1px solid #2e3543;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    /* --- GUIDE DES GESTES --- */
+    .section-guide {
+        width: 100%;
+        max-width: 900px;
+        background: var(--white);
+        border-radius: 16px;
+        padding: 22px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.05);
+        border-top: 4px solid var(--primary-orange);
+        box-sizing: border-box;
+    }
+
+    .section-guide h3 {
+        margin: 0 0 15px 0;
+        color: #2d3342;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 1.1rem;
+    }
+
+    .grille-gestes {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 15px;
+    }
+
+    .carte-geste {
+        background: #f8f9fa;
+        border: 1px solid var(--gray-border);
+        border-radius: 12px;
+        padding: 14px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        transition: transform 0.15s, border-color 0.15s;
+    }
+    .carte-geste:hover {
+        transform: translateY(-2px);
+        border-color: var(--primary-orange);
+    }
+
+    .icone-geste {
+        font-size: 2rem;
+        min-width: 45px;
+        text-align: center;
+    }
+
+    .info-geste h4 {
+        margin: 0 0 4px 0;
+        font-size: 0.95rem;
+        color: #222;
+    }
+
+    .info-geste p {
+        margin: 0;
+        font-size: 0.8rem;
+        color: #666;
+    }
+
+    .etiquette-geste {
+        display: inline-block;
+        background: #e9ecef;
+        color: var(--primary-orange);
+        font-weight: bold;
+        font-size: 0.75rem;
+        padding: 2px 6px;
+        border-radius: 4px;
+        margin-top: 4px;
+    }
+</style>
+{% endblock %}
 
 {% block content %}
-<div class="standard-box" style="text-align: center;">
-    <h3>Détection des mains et postures (MediaPipe)</h3>
-    <div class="video-box" style="margin: 20px auto; max-width: 560px;">
-        <img src="/flux_video" alt="Flux Gestes">
+<div class="conteneur-gestes">
+    <!-- CADRE VIDÉO AVEC FLUX MEDIAPIPE -->
+    <div class="carte-video">
+        <!-- BOUTONS D'ACTION ET STATUT (toujours visibles en haut) -->
+        <div class="barre-controles" style="margin-top: 0; margin-bottom: 15px;">
+            <button id="boutonBascule" class="bouton-bascule actif" onclick="basculerPilotage()">
+                <i class="fa-solid fa-power-off"></i>
+                <span id="texteBascule">Pilotage Robot : ACTIF</span>
+            </button>
+
+            <button class="bouton-arret" onclick="arretUrgenceGestes()">
+                <i class="fa-solid fa-circle-stop"></i> ARRÊT
+            </button>
+
+            <div class="badge-statut" id="badgeStatut">
+                <i class="fa-solid fa-wave-square"></i>
+                <span id="texteStatut">En attente de détection...</span>
+            </div>
+        </div>
+
+        <div class="cadre-camera">
+            <img id="fluxVideo" src="/flux_video_gestes" alt="Flux Gestes MediaPipe">
+        </div>
     </div>
-    <p style="color: #666; font-style: italic;">
-        L'analyse des points clés de la main s'exécute côté client (navigateur) pour alléger le Raspberry Pi.
-    </p>
-    <div class="log-console" id="gestureLog">Module gestuel initialisé.</div>
+
+    <!-- GUIDE DES GESTES RECONNUS -->
+    <div class="section-guide">
+        <h3><i class="fa-solid fa-book-open"></i> Gestes reconnus pour piloter le bras</h3>
+        <div class="grille-gestes">
+            <div class="carte-geste">
+                <div class="icone-geste">👉</div>
+                <div class="info-geste">
+                    <h4>Pistolet Main Droite</h4>
+                    <p>Pouce levé + Index horizontal (autres doigts repliés)</p>
+                    <span class="etiquette-geste">Base Gauche (J1+)</span>
+                </div>
+            </div>
+
+            <div class="carte-geste">
+                <div class="icone-geste">👈</div>
+                <div class="info-geste">
+                    <h4>Pistolet Main Gauche</h4>
+                    <p>Pouce levé + Index horizontal (autres doigts repliés)</p>
+                    <span class="etiquette-geste">Base Droite (J1-)</span>
+                </div>
+            </div>
+
+            <div class="carte-geste">
+                <div class="icone-geste">✌️</div>
+                <div class="info-geste">
+                    <h4>Index + Majeur + Pouce</h4>
+                    <p>Pouce levé + Index et Majeur horizontaux</p>
+                    <span class="etiquette-geste">Droite : Bras Avant (J2+)<br>Gauche : Bras Arrière (J2-)</span>
+                </div>
+            </div>
+
+            <div class="carte-geste">
+                <div class="icone-geste">✋</div>
+                <div class="info-geste">
+                    <h4>Quatre doigts horizontaux</h4>
+                    <p>4 doigts horizontaux (pouce replié)</p>
+                    <span class="etiquette-geste">Droite : Avant-bras Bas (J3+)<br>Gauche : Avant-bras Haut (J3-)</span>
+                </div>
+            </div>
+
+            <div class="carte-geste">
+                <div class="icone-geste">🤘</div>
+                <div class="info-geste">
+                    <h4>Signe Rock &amp; Roll</h4>
+                    <p>Index et auriculaire levés (majeur et annulaire repliés)</p>
+                    <span class="etiquette-geste">Droite : Fermer la pince<br>Gauche : Ouvrir la pince</span>
+                </div>
+            </div>
+
+            <div class="carte-geste">
+                <div class="icone-geste">🖐️</div>
+                <div class="info-geste">
+                    <h4>Main ouverte verticale</h4>
+                    <p>4 doigts levés vers le haut (main droite ou gauche)</p>
+                    <span class="etiquette-geste">Désactiver la pince (couper pompe)</span>
+                </div>
+            </div>
+
+            <div class="carte-geste">
+                <div class="icone-geste">✊</div>
+                <div class="info-geste">
+                    <h4>Poing fermé ou absence</h4>
+                    <p>Doigts repliés, autre geste ou main hors champ</p>
+                    <span class="etiquette-geste" style="color: #dc3545;">Arrêt immédiat</span>
+                </div>
+            </div>
+        </div>
+    </div>
 </div>
 {% endblock %}
 
+{% block extra_scripts %}
+<script>
+    let pilotageActif = true;
+
+    function mettreAJourInterfaceBascule(actif) {
+        pilotageActif = actif;
+        const btn = document.getElementById('boutonBascule');
+        const txt = document.getElementById('texteBascule');
+        if (actif) {
+            btn.className = 'bouton-bascule actif';
+            txt.innerText = 'Pilotage Robot : ACTIF';
+        } else {
+            btn.className = 'bouton-bascule en-pause';
+            txt.innerText = 'Pilotage Robot : EN PAUSE';
+        }
+    }
+
+    function basculerPilotage() {
+        fetch('/api/gestes/basculer', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ actif: !pilotageActif })
+        })
+        .then(res => res.json())
+        .then(data => {
+            mettreAJourInterfaceBascule(data.actif !== undefined ? data.actif : data.enabled);
+        })
+        .catch(() => alert('Erreur de communication avec le serveur.'));
+    }
+
+    function arretUrgenceGestes() {
+        fetch('/api/arret', { method: 'POST' })
+        .then(res => res.json())
+        .then(() => {
+            document.getElementById('texteStatut').innerText = "ARRÊT D'URGENCE EXÉCUTÉ";
+        })
+        .catch(() => {});
+    }
+
+    function rafraichirStatutGestes() {
+        fetch('/api/gestes/statut')
+        .then(res => res.json())
+        .then(data => {
+            const libelle = data.libelle || data.label;
+            if (libelle) {
+                document.getElementById('texteStatut').innerText = libelle;
+            }
+            const etat = data.actif !== undefined ? data.actif : data.enabled;
+            if (etat !== undefined && etat !== pilotageActif) {
+                mettreAJourInterfaceBascule(etat);
+            }
+        })
+        .catch(() => {});
+    }
+
+    // Rafraîchissement immédiat et régulier du statut détecté
+    rafraichirStatutGestes();
+    setInterval(rafraichirStatutGestes, 300);
+
+    // Coupe proprement la connexion du flux vidéo à la fermeture/navigation pour éteindre la caméra
+    window.addEventListener('pagehide', () => {
+        const img = document.getElementById('fluxVideo');
+        if (img) img.removeAttribute('src');
+    });
+</script>
+{% endblock %}
